@@ -82,7 +82,7 @@ object SubtitleUtf8ExportPolicy {
         return "%02d:%02d:%02d,%03d".format(hours, minutes, seconds, millis)
     }
 
-    private fun suggestedCopyName(sourceName: String): String {
+    fun suggestedCopyName(sourceName: String): String {
         val cleanName = sourceName.trim().substringAfterLast('/').substringAfterLast('\\')
         val dotIndex = cleanName.lastIndexOf('.')
         val baseName = cleanName

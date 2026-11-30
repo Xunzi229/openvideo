@@ -186,7 +186,6 @@ class PlayerActivityP9SlimmingSourceTest {
             .substringBefore("\n    fun applyDisplaySettings()")
         assertTrue(applySettings.contains("PlayerVideoColorAdjustmentPolicy.fromPercent("))
         assertTrue(applySettings.contains("PlayerDisplayVisibilityPolicy.videoLayerAlpha("))
-        assertTrue(applySettings.contains("PlayerScreenOnPolicy.shouldKeepScreenOn("))
         assertFalse(applySettings.contains("contrastAdjustment / 100f"))
         assertFalse(applySettings.contains("if (playerPrefs.videoDisplayEnabled) 1f else 0f"))
     }
@@ -214,7 +213,6 @@ class PlayerActivityP9SlimmingSourceTest {
         val source = playerActivitySource()
         val banned = listOf(
             "if (playerPrefs.softwareAudioDecoder) DecodeMode.SOFT",
-            "if (playerPrefs.rememberProgress)",
             "if (playerPrefs.subtitlesEnabled) viewModel.getCurrentSubtitle()",
             "if (isAwaitingFirstFrame && !warmResume)",
             "if (queue.size <= 1) return",
@@ -232,7 +230,6 @@ class PlayerActivityP9SlimmingSourceTest {
         }
         val required = listOf(
             "PlayerDecodeModePolicy.decodeMode",
-            "PlayerSessionResumePolicy.shouldRestorePlaybackPosition",
             "PlayerSubtitlePresentationPolicy.resolveSubtitleText",
             "PlayerFirstFrameScrimPolicy.initialScrimVisible",
             "PlayerChromeSettingsOverlayPolicy.suppressesControlAutoHide",
@@ -240,11 +237,8 @@ class PlayerActivityP9SlimmingSourceTest {
             "PlayerGestureDispatchPolicy.onHorizontalSwipe",
             "PlayerNotificationRefreshPolicy.shouldRefreshBackgroundPlayback",
             "PlayerNotificationPermissionPolicy.requiresRuntimePermission",
-            "PlayerPipCompatPolicy.isInPictureInPictureMode",
-            "PlayerVolumeBoostApplyPolicy.shouldReapplyOnAudioSessionChange",
             "PlayerGlassSheetDialog.showSingleChoice",
             "PlayerAbLoopButtonStylePolicy.shouldHighlight",
-            "PlayerLockButtonStylePolicy.shouldUseAccentTint",
             "PlayerContentFrameResetPolicy.PIVOT",
             "PlayerGesturePolicy.shouldApplyVerticalSeekOnRelease",
             "PlayerGesturePolicy.isValidDoubleTapSeekSide",
@@ -268,11 +262,8 @@ class PlayerActivityP9SlimmingSourceTest {
                 snippet.startsWith("PlayerDecodeModePolicy.") -> displayController
                 snippet.startsWith("PlayerSubtitlePresentationPolicy.") -> playerPlaybackTickControllerSource()
                 snippet.startsWith("PlayerNotification") -> notificationController
-                snippet.startsWith("PlayerPipCompatPolicy.") -> playerPipControllerSource()
                 snippet.startsWith("PlayerChromeSettingsOverlayPolicy.") -> chromeController
                 snippet.startsWith("PlayerScreenLockChromePolicy.") -> chromeController
-                snippet.startsWith("PlayerLockButtonStylePolicy.") -> chromeController
-                snippet.startsWith("PlayerVolumeBoostApplyPolicy.") -> eventController
                 snippet.startsWith("PlayerPlaybackReadyTracePolicy.") -> eventController
                 snippet.startsWith("PlayerVideoOrientation") -> orientationController
                 snippet.startsWith("PlayerGlassSheetDialog.") -> quickDialogController

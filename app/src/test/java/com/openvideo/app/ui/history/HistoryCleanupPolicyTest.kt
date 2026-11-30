@@ -69,6 +69,21 @@ class HistoryCleanupPolicyTest {
         assertTrue(ids.isEmpty())
     }
 
+    @Test
+    fun localScanOnlyPrunesMissingMediaStoreRowsAndLocalFiles() {
+        val ids = HistoryCleanupPolicy.videoIdsToRemove(
+            history = listOf(
+                history(1, "content://media/external/video/media/1"),
+                history(2, "https://example.org/video.mp4"),
+                history(3, "content://com.android.providers.downloads.documents/document/3"),
+                history(4, "file:///Movies/A%20B.mp4")
+            ),
+            scannedVideoIds = emptySet(), scannedPaths = emptySet(),
+            localFileExists = { it.endsWith("A B.mp4") }
+        )
+        assertEquals(listOf(1L), ids)
+    }
+
     private fun history(
         videoId: Long,
         path: String,

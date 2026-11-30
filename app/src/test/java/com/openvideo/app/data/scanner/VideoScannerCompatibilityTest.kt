@@ -1,5 +1,10 @@
 package com.openvideo.app.data.scanner
 
+import androidx.room.Room
+import com.openvideo.app.core.prefs.WebDavCredentialStore
+import com.openvideo.app.data.local.HistoryEntity
+import com.openvideo.app.data.local.VideoDatabase
+import com.openvideo.app.data.repository.VideoRepository
 import android.app.Application
 import android.content.ContentProvider
 import android.content.ContentValues
@@ -117,6 +122,54 @@ class VideoScannerCompatibilityTest {
     fun genuineProviderFailuresRemainErrorsInsteadOfLookingLikeAnEmptyLibrary() {
         provider.failure = IllegalStateException("provider unavailable")
         assertEquals(VideoScanOutcome.Error("provider unavailable"), scan())
+    }
+
+    @Test
+    @Config(sdk = [34])
+    fun permissionGrantRefreshesAnActiveScanAndPreservesIndependentCopies() = runBlocking {
+        val permissions = MediaLibraryPermissionPolicy.requiredPermissions()
+        shadowOf(app).denyPermissions(*permissions)
+        val database = Room.inMemoryDatabaseBuilder(app, VideoDatabase::class.java).allowMainThreadQueries().build()
+        val repo = VideoRepository(scanner, database.historyDao(), database.favoriteDao(), database.playlistDao(),
+            database.mediaIdentityDao(), database.mediaSourceDao(), database.seriesEpisodeDao(),
+            database.networkRecentItemDao(), WebDavCredentialStore(app))
+        val history = HistoryEntity(videoId = 99, title = "Unselected", path = "content://media/external/video/media/99",
+            lastPosition = 500, duration = 1000, timestamp = 1)
+        database.historyDao().upsert(history)
+        provider.rows = listOf(VideoRow(1))
+        var successes = 0
+        try {
+            withTimeout(15_000) {
+                repo.scanLocalVideos().first { result ->
+                    when (result) {
+                        VideoScanOutcome.PermissionDenied -> {
+                            shadowOf(app).grantPermissions(android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+                            repo.refreshLocalVideos()
+                            false
+                        }
+                        is VideoScanOutcome.Success -> {
+                            if (++successes == 1) {
+                                assertFalse(result.hasFullAccess)
+                                assertEquals(history, database.historyDao().getByVideoId(99))
+                                provider.rows = listOf(VideoRow(1), VideoRow(2))
+                                shadowOf(app).grantPermissions(android.Manifest.permission.READ_MEDIA_VIDEO)
+                                repo.refreshLocalVideos()
+                                false
+                            } else {
+                                assertTrue(result.hasFullAccess)
+                                true
+                            }
+                        }
+                        is VideoScanOutcome.Error -> error(result.message)
+                        is VideoScanOutcome.Progress -> false
+                    }
+                }
+            }
+            assertEquals(null, database.historyDao().getByVideoId(99))
+            val first = requireNotNull(database.mediaIdentityDao().getByCurrentVideoId(1))
+            val copy = requireNotNull(database.mediaIdentityDao().getByCurrentVideoId(2))
+            assertTrue(first.identityId != copy.identityId)
+        } finally { database.close() }
     }
 
     private fun scan(): VideoScanOutcome = runBlocking {

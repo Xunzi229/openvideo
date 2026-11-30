@@ -27,7 +27,6 @@ import com.openvideo.app.data.local.MediaSourceEntity
 import com.openvideo.app.data.local.NetworkRecentItemDao
 import com.openvideo.app.data.local.NetworkRecentItemEntity
 import com.openvideo.app.data.local.PlaylistDao
-import com.openvideo.app.data.local.PlaylistEntity
 import com.openvideo.app.data.local.PlaylistVideoEntity
 import com.openvideo.app.data.local.SeriesEntity
 import com.openvideo.app.data.local.SeriesEpisodeDao
@@ -68,7 +67,8 @@ class VideoRepository @Inject constructor(
     private val sharedScanResults = videoScanner.scanVideos()
         .onEach { outcome ->
             if (outcome is VideoScanOutcome.Success) {
-                syncMediaIdentities(outcome.videos)
+                syncMediaIdentities(outcome.videos, outcome.hasFullAccess)
+                if (outcome.hasFullAccess) pruneStaleHistory(outcome.videos)
             }
         }
         .shareIn(
@@ -76,6 +76,8 @@ class VideoRepository @Inject constructor(
             started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000),
             replay = 1
         )
+
+    fun refreshLocalVideos() = videoScanner.requestRefresh()
 
     fun scanLocalVideos(): Flow<VideoScanOutcome> = sharedScanResults
 
@@ -87,7 +89,8 @@ class VideoRepository @Inject constructor(
     fun getPlayableEpisodesForSeries(seriesId: Long): Flow<List<SeriesEpisodePlaybackEntity>> =
         seriesEpisodeDao.getPlayableEpisodesForSeries(seriesId)
 
-    private suspend fun syncMediaIdentities(videos: List<VideoItem>) {
+    private suspend fun syncMediaIdentities(videos: List<VideoItem>, hasFullAccess: Boolean) {
+        val scannedIds = if (hasFullAccess) videos.mapTo(HashSet()) { it.id } else null
         val now = System.currentTimeMillis()
         videos.forEach { video ->
             val fingerprint = MediaFingerprintPolicy.fromFields(
@@ -100,7 +103,7 @@ class VideoRepository @Inject constructor(
                 timestamp = video.dateModified * MILLIS_PER_SECOND
             ) ?: return@forEach
 
-            val existing = resolveMediaIdentity(video, fingerprint)
+            val existing = resolveMediaIdentity(video, fingerprint, scannedIds)
             val entity = when (existing) {
                 is MediaIdentityMatchDecision.Matched -> {
                     val previous = mediaIdentityDao.getByIdentityId(existing.identityId) ?: return@forEach
@@ -217,30 +220,24 @@ class VideoRepository @Inject constructor(
 
     private suspend fun resolveMediaIdentity(
         video: VideoItem,
-        fingerprint: MediaFingerprint
+        fingerprint: MediaFingerprint,
+        scannedIds: Set<Long>? = null
     ): MediaIdentityMatchDecision {
-        val candidates = sequenceOf(
+        val exactCandidates = listOfNotNull(
             mediaIdentityDao.getByCurrentVideoId(video.id),
             mediaIdentityDao.getByNormalizedPathKey(fingerprint.normalizedPathKey)
-        )
-            .plus(
-                mediaIdentityDao.findFingerprintCandidates(
-                    sizeBytes = fingerprint.sizeBytes,
-                    durationMs = fingerprint.durationMs,
-                    width = fingerprint.width,
-                    height = fingerprint.height
-                )
-            )
-            .filterNotNull()
-            .distinctBy { it.identityId }
-            .map { it.toIdentityCandidate() }
-            .toList()
+        ).distinctBy { it.identityId }.map { it.toIdentityCandidate() }
+        val exact = MediaIdentityMatcher.match(video.id, fingerprint, exactCandidates)
+        if (exact != MediaIdentityMatchDecision.NoMatch || scannedIds == null) return exact
 
-        return MediaIdentityMatcher.match(
-            currentVideoId = video.id,
-            current = fingerprint,
-            candidates = candidates
-        )
+        // Only consider a move if the old ID is absent from the full library.
+        val missingCandidates = mediaIdentityDao.findFingerprintCandidates(
+            sizeBytes = fingerprint.sizeBytes,
+            durationMs = fingerprint.durationMs,
+            width = fingerprint.width,
+            height = fingerprint.height
+        ).filter { it.currentVideoId !in scannedIds }.map { it.toIdentityCandidate() }
+        return MediaIdentityMatcher.match(video.id, fingerprint, missingCandidates)
     }
 
     private suspend fun resolveMediaIdentityId(video: VideoItem): Long? {
@@ -425,7 +422,7 @@ class VideoRepository @Inject constructor(
 
     suspend fun clearHistory() = historyDao.deleteAll()
 
-    suspend fun pruneStaleHistory(scannedVideos: List<VideoItem>) {
+    private suspend fun pruneStaleHistory(scannedVideos: List<VideoItem>) {
         val history = historyDao.getAll().first()
         if (history.isEmpty()) return
         val scannedVideoIds = scannedVideos.map { it.id }.toSet()
@@ -450,7 +447,7 @@ class VideoRepository @Inject constructor(
     ): Set<Long> {
         val identityIds = history.mapNotNull { it.mediaIdentityId }.distinct()
         if (identityIds.isEmpty()) return emptySet()
-        return mediaIdentityDao.getByIdentityIds(identityIds)
+        return identityIds.chunked(500).flatMap { mediaIdentityDao.getByIdentityIds(it) }
             .filter { it.currentVideoId in scannedVideoIds }
             .map { it.identityId }
             .toSet()
@@ -483,23 +480,18 @@ class VideoRepository @Inject constructor(
         favoriteDao.isFavorite(videoId) || mediaIdentityDao.getByCurrentVideoId(videoId)
             ?.let { identity -> favoriteDao.isFavoriteByMediaIdentityId(identity.identityId) } == true
 
-    suspend fun addToQuickPlaylist(video: VideoItem): Long {
-        val playlist = playlistDao.getAll().first().firstOrNull { it.name == QUICK_PLAYLIST_NAME }
-        val playlistId = playlist?.id ?: playlistDao.insert(PlaylistEntity(name = QUICK_PLAYLIST_NAME))
-        val position = playlistDao.getVideoCount(playlistId)
-        playlistDao.insertVideo(
+    suspend fun addToQuickPlaylist(video: VideoItem): Long =
+        playlistDao.addToQuickPlaylist(
+            QUICK_PLAYLIST_NAME,
             PlaylistVideoEntity(
-                playlistId = playlistId,
+                playlistId = 0,
                 videoId = video.id,
                 mediaIdentityId = resolveMediaIdentityId(video),
                 videoTitle = video.title,
                 videoPath = video.path,
-                videoDuration = video.duration,
-                position = position
+                videoDuration = video.duration
             )
         )
-        return playlistId
-    }
 
     fun deleteVideo(video: VideoItem): Boolean {
         return videoScanner.deleteVideo(video.uri)

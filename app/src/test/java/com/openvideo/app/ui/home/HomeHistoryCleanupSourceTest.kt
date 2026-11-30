@@ -9,34 +9,16 @@ import java.nio.file.Paths
 class HomeHistoryCleanupSourceTest {
 
     @Test
-    fun homeViewModelPrunesStaleHistoryAfterPublishedScan() {
-        val source = String(Files.readAllBytes(homeViewModelSource()))
-
-        assertTrue(source.contains("repository.pruneStaleHistory(list)"))
-    }
-
-    @Test
-    fun localFolderViewModelPrunesStaleHistoryAfterPublishedScan() {
-        val source = String(Files.readAllBytes(localFolderViewModelSource()))
-
-        assertTrue(source.contains("repository.pruneStaleHistory(videos)"))
-    }
-
-    @Test
     fun repositoryDelegatesStaleHistoryRemovalToCleanupPolicy() {
         val source = String(Files.readAllBytes(repositorySource()))
 
+        assertTrue(source.contains("if (outcome.hasFullAccess) pruneStaleHistory(outcome.videos)"))
         assertTrue(source.contains("activeHistoryIdentityIds("))
         assertTrue(source.contains("mediaIdentityDao.getByIdentityIds"))
         assertTrue(source.contains("activeMediaIdentityIds = activeMediaIdentityIds"))
         assertTrue(source.contains("HistoryCleanupPolicy.videoIdsToRemove"))
         assertTrue(source.contains("historyDao.delete(it)"))
     }
-
-    private fun homeViewModelSource(): Path = moduleSource("ui", "home", "HomeViewModel.kt")
-
-    private fun localFolderViewModelSource(): Path =
-        moduleSource("ui", "local", "LocalFolderViewModel.kt")
 
     private fun repositorySource(): Path =
         moduleSource("data", "repository", "VideoRepository.kt")

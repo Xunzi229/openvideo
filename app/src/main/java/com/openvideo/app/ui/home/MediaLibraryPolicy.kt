@@ -15,22 +15,6 @@ enum class MediaLibraryEmptyState {
     FILTERED_BY_QUERY_OR_FOLDER
 }
 
-data class MediaScanSignature(
-    val entries: List<Pair<String, Long>>
-) {
-    companion object {
-        fun fromVideos(videos: List<VideoItem>): MediaScanSignature =
-            fromPaths(videos.map { it.libraryPath to it.dateModified })
-
-        fun fromPaths(paths: List<Pair<String, Long>>): MediaScanSignature =
-            MediaScanSignature(
-                paths
-                    .map { (path, dateAdded) -> normalizePath(path) to dateAdded }
-                    .sortedBy { it.first }
-            )
-    }
-}
-
 object MediaLibraryPolicy {
 
     fun visibleVideos(
@@ -60,9 +44,6 @@ object MediaLibraryPolicy {
         return hiddenFolders.any { hidden -> PrivacyPathPolicy.isWithin(path, hidden) }
     }
 
-    fun shouldPublishScan(previous: MediaScanSignature?, next: MediaScanSignature): Boolean =
-        previous != next
-
     fun validFolderKey(selectedFolderKey: String?, folderKeys: List<String>): String? {
         if (selectedFolderKey == null) return null
         return selectedFolderKey.takeIf { it in folderKeys }
@@ -76,6 +57,8 @@ object MediaLibraryPolicy {
     ): Boolean {
         if (permissionDenied) return false
         if (isHiddenPath(path, hiddenFolders)) return false
+        // A MediaStore row absent from the visible scan may be hidden or outside the current grant.
+        if (path.startsWith("content://media/external/video/media/")) return false
         if (path.startsWith("content://")) return true
 
         val candidatePath = when {
@@ -110,6 +93,3 @@ object MediaLibraryPolicy {
         }
     }
 }
-
-private fun normalizePath(path: String): String =
-    PrivacyPathPolicy.canonical(path)

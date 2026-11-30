@@ -11,8 +11,7 @@ import org.junit.Test
 class PlayerActivityRemainingPoliciesTest {
 
     @Test
-    fun sessionResumeAndDecodeMode() {
-        assertTrue(PlayerSessionResumePolicy.shouldRestorePlaybackPosition(true))
+    fun decodeMode() {
         assertEquals(DecodeMode.SOFT, PlayerDecodeModePolicy.decodeMode(true))
         assertEquals(DecodeMode.HARD, PlayerDecodeModePolicy.decodeMode(false))
     }
@@ -38,7 +37,6 @@ class PlayerActivityRemainingPoliciesTest {
             )
         )
         assertTrue(PlayerNotificationPermissionPolicy.requiresRuntimePermission(Build.VERSION_CODES.TIRAMISU))
-        assertTrue(PlayerPipCompatPolicy.isInPictureInPictureMode(Build.VERSION_CODES.O, true))
     }
 
     @Test
@@ -50,9 +48,8 @@ class PlayerActivityRemainingPoliciesTest {
     }
 
     @Test
-    fun abLoopAndLockButtonStyle() {
+    fun abLoopButtonStyle() {
         assertTrue(PlayerAbLoopButtonStylePolicy.shouldHighlight(PlayerAbLoopEvent.POINT_A_SET))
         assertTrue(PlayerAbLoopButtonStylePolicy.shouldClearHighlight(PlayerAbLoopEvent.CANCELLED))
-        assertTrue(PlayerLockButtonStylePolicy.shouldUseAccentTint(true))
     }
 }

@@ -9,7 +9,6 @@ import com.openvideo.app.data.scanner.VideoScanOutcome
 import com.openvideo.app.ui.home.MediaLibraryEmptyState
 import com.openvideo.app.ui.home.MediaLibraryPolicy
 import com.openvideo.app.ui.home.MediaLibraryScanProgress
-import com.openvideo.app.ui.home.MediaScanSignature
 import com.openvideo.app.ui.privacy.PrivacyManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
@@ -86,8 +85,6 @@ class LocalFolderViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
 
     private var loadJob: kotlinx.coroutines.Job? = null
-    private var lastScanSignature: MediaScanSignature? = null
-    private var lastHiddenFolders: List<String> = emptyList()
 
     fun togglePinnedFolder(folderKey: String) {
         val updated = VideoFolderFilterPolicy.togglePinned(_pinnedFolderKeys.value, folderKey)
@@ -96,10 +93,11 @@ class LocalFolderViewModel @Inject constructor(
     }
 
     fun loadVideos() {
-        loadJob?.cancel()
+        _isLoading.value = true
+        _scanProgress.value = null
+        repository.refreshLocalVideos()
+        if (loadJob?.isActive == true) return
         loadJob = viewModelScope.launch {
-            _isLoading.value = true
-            _scanProgress.value = null
             repository.scanLocalVideos().collect { outcome ->
                 when (outcome) {
                     is VideoScanOutcome.Progress -> {
@@ -125,16 +123,7 @@ class LocalFolderViewModel @Inject constructor(
                         _permissionDenied.value = false
                         _scanError.value = false
                         val videos = outcome.videos
-                        val signature = MediaScanSignature.fromVideos(videos)
                         val hiddenFolders = privacyManager.getHiddenFolders()
-                        val hiddenFoldersChanged = hiddenFolders != lastHiddenFolders
-                        if (!MediaLibraryPolicy.shouldPublishScan(lastScanSignature, signature) && !hiddenFoldersChanged) {
-                            _scanProgress.value = null
-                            _isLoading.value = false
-                            return@collect
-                        }
-                        lastScanSignature = signature
-                        lastHiddenFolders = hiddenFolders
                         val visibleVideos = MediaLibraryPolicy.visibleVideos(videos, hiddenFolders)
                         _videos.value = visibleVideos
                         val groupedFolders = VideoFolderGrouper.groupVideos(visibleVideos)
@@ -143,13 +132,12 @@ class LocalFolderViewModel @Inject constructor(
                             pinnedKeys = _pinnedFolderKeys.value,
                             availableKeys = availableFolderKeys
                         )
-                        if (prunedPinned != _pinnedFolderKeys.value) {
+                        if (outcome.hasFullAccess && prunedPinned != _pinnedFolderKeys.value) {
                             _pinnedFolderKeys.value = prunedPinned
                             appPrefs.pinnedFolderKeys = prunedPinned
                         }
                         _folders.value = groupedFolders
                         _scannedVideoCount.value = videos.size
-                        repository.pruneStaleHistory(videos)
                         _isLoading.value = false
                     }
                 }

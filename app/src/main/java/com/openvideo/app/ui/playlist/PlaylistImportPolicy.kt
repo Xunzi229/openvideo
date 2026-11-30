@@ -1,6 +1,7 @@
 package com.openvideo.app.ui.playlist
 
 import com.openvideo.app.data.local.PlaylistVideoEntity
+import com.openvideo.app.data.local.nextPlaylistPosition
 
 object PlaylistImportPolicy {
 
@@ -11,7 +12,7 @@ object PlaylistImportPolicy {
     ): List<PlaylistVideoEntity> {
         val existingPaths = existing.mapTo(mutableSetOf()) { it.videoPath.trim() }
         val importedPaths = mutableSetOf<String>()
-        val startPosition = existing.maxOfOrNull { it.position }?.plus(1) ?: 0
+        val startPosition = existing.nextPlaylistPosition()
         val firstTemporaryId = existing.minOfOrNull { it.videoId }?.takeIf { it < 0L }?.minus(1L) ?: -1L
 
         return candidates

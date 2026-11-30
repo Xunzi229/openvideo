@@ -91,13 +91,6 @@ class HomeViewModel @Inject constructor(
     val selectedSmartListType: StateFlow<MediaSmartListType?> = _selectedSmartListType
     val playlists: Flow<List<PlaylistEntity>> = playlistDao.getAll()
 
-    private val allCategoryVideos: Flow<List<VideoItem>> = combine(
-        _videos,
-        _hiddenFolders
-    ) { scanned, _ ->
-        scanned
-    }
-
     private val recentCategoryVideos: Flow<List<VideoItem>> = combine(
         _videos,
         repository.getHistory(),
@@ -127,7 +120,7 @@ class HomeViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val smartFilteredAllCategoryVideos: Flow<List<VideoItem>> = combine(
-        allCategoryVideos,
+        _videos,
         smartLists,
         selectedSmartListType
     ) { all, smartSections, selectedType ->
@@ -138,13 +131,13 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    val allVideos: StateFlow<List<VideoItem>> = filteredSortedVideos(smartFilteredAllCategoryVideos)
-    val recentVideos: StateFlow<List<VideoItem>> = filteredRecentVideos(recentCategoryVideos)
-    val favoriteVideos: StateFlow<List<VideoItem>> = filteredSortedVideos(favoriteCategoryVideos)
+    private val allVideosForFolderChips = filteredSortedVideos(smartFilteredAllCategoryVideos)
+    private val recentVideosForFolderChips = filteredRecentVideos(recentCategoryVideos)
+    private val favoriteVideosForFolderChips = filteredSortedVideos(favoriteCategoryVideos)
 
-    private val allVideosForFolderChips = filteredSortedVideosWithoutFolder(smartFilteredAllCategoryVideos)
-    private val recentVideosForFolderChips = filteredRecentVideosWithoutFolder(recentCategoryVideos)
-    private val favoriteVideosForFolderChips = filteredSortedVideosWithoutFolder(favoriteCategoryVideos)
+    val allVideos = filterBySelectedFolder(allVideosForFolderChips)
+    val recentVideos = filterBySelectedFolder(recentVideosForFolderChips)
+    val favoriteVideos = filterBySelectedFolder(favoriteVideosForFolderChips)
 
     private val videosForFolderChips: StateFlow<List<VideoItem>> = combine(
         allVideosForFolderChips,
@@ -200,51 +193,13 @@ class HomeViewModel @Inject constructor(
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    private fun filteredSortedVideos(source: Flow<List<VideoItem>>): StateFlow<List<VideoItem>> = combine(
-        source,
-        _selectedFolderKey,
-        _searchQuery,
-        _advancedFilters,
-        _sortField,
-        _sortAsc
-    ) { values ->
-        @Suppress("UNCHECKED_CAST")
-        val list = values[0] as List<VideoItem>
-        val selectedFolderKey = values[1] as String?
-        val query = values[2] as String
-        val filters = values[3] as MediaLibraryAdvancedFilters
-        val field = values[4] as SortField
-        val asc = values[5] as Boolean
-        val folderFiltered = MediaLibraryPolicy.visibleVideos(
-            videos = list,
-            hiddenFolders = emptyList(),
-            folderKey = selectedFolderKey
-        )
-        val filtered = applyLibraryFilters(folderFiltered, query, filters)
-        val sorted = when (field) {
-            SortField.NAME -> if (asc) filtered.sortedBy { it.title.lowercase() } else filtered.sortedByDescending { it.title.lowercase() }
-            SortField.SIZE -> if (asc) filtered.sortedBy { it.size } else filtered.sortedByDescending { it.size }
-            SortField.DURATION -> if (asc) filtered.sortedBy { it.duration } else filtered.sortedByDescending { it.duration }
-            SortField.DATE -> if (asc) filtered.sortedBy { it.dateAdded } else filtered.sortedByDescending { it.dateAdded }
-        }
-        sorted
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    private fun filterBySelectedFolder(source: StateFlow<List<VideoItem>>) =
+        combine(source, _selectedFolderKey) { videos, selectedFolderKey ->
+            if (selectedFolderKey == null) videos
+            else MediaLibraryPolicy.visibleVideos(videos, hiddenFolders = emptyList(), folderKey = selectedFolderKey)
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    private fun filteredRecentVideos(source: Flow<List<VideoItem>>): StateFlow<List<VideoItem>> = combine(
-        source,
-        _selectedFolderKey,
-        _searchQuery,
-        _advancedFilters
-    ) { list, selectedFolderKey, query, filters ->
-        val folderFiltered = MediaLibraryPolicy.visibleVideos(
-            videos = list,
-            hiddenFolders = emptyList(),
-            folderKey = selectedFolderKey
-        )
-        applyLibraryFilters(folderFiltered, query, filters)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    private fun filteredSortedVideosWithoutFolder(
+    private fun filteredSortedVideos(
         source: Flow<List<VideoItem>>
     ): StateFlow<List<VideoItem>> = combine(
         source,
@@ -253,12 +208,7 @@ class HomeViewModel @Inject constructor(
         _sortField,
         _sortAsc
     ) { list, query, filters, field, asc ->
-        val visible = MediaLibraryPolicy.visibleVideos(
-            videos = list,
-            hiddenFolders = emptyList(),
-            folderKey = null
-        )
-        val filtered = applyLibraryFilters(visible, query, filters)
+        val filtered = applyLibraryFilters(list, query, filters)
         when (field) {
             SortField.NAME -> if (asc) filtered.sortedBy { it.title.lowercase() } else filtered.sortedByDescending { it.title.lowercase() }
             SortField.SIZE -> if (asc) filtered.sortedBy { it.size } else filtered.sortedByDescending { it.size }
@@ -267,19 +217,14 @@ class HomeViewModel @Inject constructor(
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    private fun filteredRecentVideosWithoutFolder(
+    private fun filteredRecentVideos(
         source: Flow<List<VideoItem>>
     ): StateFlow<List<VideoItem>> = combine(
         source,
         _searchQuery,
         _advancedFilters
     ) { list, query, filters ->
-        val visible = MediaLibraryPolicy.visibleVideos(
-            videos = list,
-            hiddenFolders = emptyList(),
-            folderKey = null
-        )
-        applyLibraryFilters(visible, query, filters)
+        applyLibraryFilters(list, query, filters)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private fun applyLibraryFilters(
@@ -330,6 +275,8 @@ class HomeViewModel @Inject constructor(
                 query.isNotBlank() || filters.isActive()
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MediaLibraryEmptyState.LOADING)
+
+    private var loadJob: kotlinx.coroutines.Job? = null
 
     init {
         loadVideos()
@@ -426,15 +373,12 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    private var loadJob: kotlinx.coroutines.Job? = null
-    private var lastScanSignature: MediaScanSignature? = null
-    private var lastHiddenFolders: List<String> = emptyList()
-
     fun loadVideos() {
-        loadJob?.cancel()
+        _isLoading.value = true
+        _scanProgress.value = null
+        repository.refreshLocalVideos()
+        if (loadJob?.isActive == true) return
         loadJob = viewModelScope.launch {
-            _isLoading.value = true
-            _scanProgress.value = null
             repository.scanLocalVideos().collect { outcome ->
                 when (outcome) {
                     is VideoScanOutcome.Progress -> {
@@ -459,16 +403,7 @@ class HomeViewModel @Inject constructor(
                         _permissionDenied.value = false
                         _scanError.value = false
                         val list = outcome.videos
-                        val signature = MediaScanSignature.fromVideos(list)
                         val hiddenFolders = privacyManager.getHiddenFolders()
-                        val hiddenFoldersChanged = hiddenFolders != lastHiddenFolders
-                        if (!MediaLibraryPolicy.shouldPublishScan(lastScanSignature, signature) && !hiddenFoldersChanged) {
-                            _scanProgress.value = null
-                            _isLoading.value = false
-                            return@collect
-                        }
-                        lastScanSignature = signature
-                        lastHiddenFolders = hiddenFolders
                         _hiddenFolders.value = hiddenFolders
                         _scannedVideoCount.value = list.size
                         _hiddenFilteredCount.value = MediaLibraryPolicy.hiddenFilteredCount(
@@ -488,7 +423,7 @@ class HomeViewModel @Inject constructor(
                             pinnedKeys = _pinnedFolderKeys.value,
                             availableKeys = availableFolderKeys
                         )
-                        if (prunedPinned != _pinnedFolderKeys.value) {
+                        if (outcome.hasFullAccess && prunedPinned != _pinnedFolderKeys.value) {
                             _pinnedFolderKeys.value = prunedPinned
                             appPrefs.pinnedFolderKeys = prunedPinned
                         }
@@ -500,7 +435,6 @@ class HomeViewModel @Inject constructor(
                             _selectedFolderKey.value = validFolderKey
                         }
                         _videos.value = visibleVideos
-                        repository.pruneStaleHistory(list)
                         _isLoading.value = false
                     }
                 }

@@ -54,15 +54,6 @@ class PlayerPipController(
         }
     }
 
-    fun isInPipModeCompat(): Boolean {
-        val isInPictureInPictureMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            activity.isInPictureInPictureMode
-        } else {
-            false
-        }
-        return PlayerPipCompatPolicy.isInPictureInPictureMode(
-            sdkInt = Build.VERSION.SDK_INT,
-            isInPictureInPictureMode = isInPictureInPictureMode
-        )
-    }
+    fun isInPipModeCompat(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && activity.isInPictureInPictureMode
 }

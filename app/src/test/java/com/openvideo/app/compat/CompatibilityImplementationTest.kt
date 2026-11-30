@@ -14,9 +14,7 @@ class CompatibilityImplementationTest {
         val pipController = String(Files.readAllBytes(sourceFile("ui", "player", "PlayerPipController.kt")))
 
         assertTrue(source.contains("private fun isInPipModeCompat(): Boolean = playerPip.isInPipModeCompat()"))
-        assertTrue(pipController.contains("PlayerPipCompatPolicy.isInPictureInPictureMode("))
-        val pipCompat = String(Files.readAllBytes(sourceFile("ui", "player", "PlayerPipCompatPolicy.kt")))
-        assertTrue(pipCompat.contains("sdkInt >= Build.VERSION_CODES.N"))
+        assertTrue(pipController.contains("Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && activity.isInPictureInPictureMode"))
         val pipPolicy = String(Files.readAllBytes(sourceFile("ui", "player", "PlayerPipPolicy.kt")))
         assertTrue(pipPolicy.contains("sdkInt < Build.VERSION_CODES.O"))
         assertTrue(pipController.contains("PackageManager.FEATURE_PICTURE_IN_PICTURE"))

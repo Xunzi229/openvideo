@@ -1,7 +1,7 @@
 package com.openvideo.app.core.subtitle
 
 data class SubtitleDelayCorrectionPlan(
-    val deltaMs: Int,
+    val deltaMs: Long,
     val items: List<SubtitleItem>,
     val changedLineCount: Int,
     val suggestedCopyName: String,
@@ -12,7 +12,7 @@ object SubtitleDelayCorrectionPolicy {
 
     fun planShiftedCopy(
         items: List<SubtitleItem>,
-        deltaMs: Int,
+        deltaMs: Long,
         sourceName: String
     ): SubtitleDelayCorrectionPlan =
         SubtitleDelayCorrectionPlan(
@@ -27,7 +27,7 @@ object SubtitleDelayCorrectionPolicy {
             suggestedCopyName = suggestedCopyName(sourceName, deltaMs)
         )
 
-    private fun suggestedCopyName(sourceName: String, deltaMs: Int): String {
+    fun suggestedCopyName(sourceName: String, deltaMs: Long): String {
         val cleanName = sourceName.trim().substringAfterLast('/').substringAfterLast('\\')
         val dotIndex = cleanName.lastIndexOf('.')
         val baseName = cleanName

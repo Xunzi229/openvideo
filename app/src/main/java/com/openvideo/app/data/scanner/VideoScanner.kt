@@ -47,8 +47,13 @@ class VideoScanner @Inject constructor(
     @Volatile
     private var videoCache: Map<Long, VideoItem> = emptyMap()
 
+    private val refreshRequests = Channel<Unit>(Channel.CONFLATED)
+
+    fun requestRefresh() {
+        refreshRequests.trySend(Unit)
+    }
+
     fun scanVideos(): Flow<VideoScanOutcome> = callbackFlow {
-        val refreshRequests = Channel<Unit>(Channel.CONFLATED)
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) {
                 refreshRequests.trySend(Unit)
@@ -62,6 +67,7 @@ class VideoScanner @Inject constructor(
         context.contentResolver.registerContentObserver(videoCollectionUri(), true, observer)
 
         val scanJob = launch(Dispatchers.IO) {
+            refreshRequests.tryReceive() // The initial query covers any pending refresh.
             emitScanResults(this@callbackFlow)
             refreshRequests.receiveAsFlow().collectLatest {
                 delay(MediaStoreRefreshPolicy.debounceDelayMs())
@@ -71,7 +77,6 @@ class VideoScanner @Inject constructor(
 
         awaitClose {
             context.contentResolver.unregisterContentObserver(observer)
-            refreshRequests.close()
             scanJob.cancel()
         }
     }.flowOn(Dispatchers.IO)
@@ -83,10 +88,11 @@ class VideoScanner @Inject constructor(
             return
         }
         try {
+            val hadFullAccess = hasFullVideoReadAccess()
             val videos = refreshVideos { count ->
                 channel.send(VideoScanOutcome.Progress(count))
             }
-            channel.send(VideoScanOutcome.Success(videos))
+            channel.send(VideoScanOutcome.Success(videos, hadFullAccess && hasFullVideoReadAccess()))
         } catch (_: SecurityException) {
             clearVideoCache()
             channel.send(VideoScanOutcome.PermissionDenied)
@@ -150,11 +156,15 @@ class VideoScanner @Inject constructor(
             }
         )
 
+    private fun hasFullVideoReadAccess(): Boolean =
+        ContextCompat.checkSelfPermission(context, MediaLibraryPermissionPolicy.fullReadPermission()) ==
+            PackageManager.PERMISSION_GRANTED
+
     private fun queryVideoIndex(): Map<Long, MediaStoreIndexEntry> {
         val index = linkedMapOf<Long, MediaStoreIndexEntry>()
         val collection = videoCollectionUri()
         val projection = videoProjection()
-        context.contentResolver.query(collection, projection, null, null, null)?.use { cursor ->
+        checkNotNull(context.contentResolver.query(collection, projection, null, null, null)) { "MediaStore query returned no cursor" }.use { cursor ->
             val idCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
             val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
             val pathCol = cursor.getColumnIndex(mediaStorePathColumn())
@@ -206,7 +216,7 @@ class VideoScanner @Inject constructor(
         val projection = videoProjection()
         val sortOrder = "${MediaStore.Video.Media.DATE_ADDED} DESC"
         var lastEmittedCount = 0
-        context.contentResolver.query(collection, projection, null, null, sortOrder)?.use { cursor ->
+        checkNotNull(context.contentResolver.query(collection, projection, null, null, sortOrder)) { "MediaStore query returned no cursor" }.use { cursor ->
             while (cursor.moveToNext()) {
                 readVideoItem(cursor, collection)?.let { video ->
                     videos.add(video)
@@ -241,13 +251,13 @@ class VideoScanner @Inject constructor(
         val placeholders = ids.joinToString(",") { "?" }
         val selection = "${MediaStore.Video.Media._ID} IN ($placeholders)"
         val selectionArgs = ids.map { it.toString() }.toTypedArray()
-        context.contentResolver.query(
+        checkNotNull(context.contentResolver.query(
             collection,
             projection,
             selection,
             selectionArgs,
             null
-        )?.use { cursor ->
+        )) { "MediaStore query returned no cursor" }.use { cursor ->
             while (cursor.moveToNext()) {
                 readVideoItem(cursor, collection)?.let { videos.add(it) }
             }

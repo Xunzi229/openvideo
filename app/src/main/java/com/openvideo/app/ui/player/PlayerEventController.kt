@@ -116,7 +116,7 @@ class PlayerEventController(
 
             @OptIn(UnstableApi::class)
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
-                if (PlayerVolumeBoostApplyPolicy.shouldReapplyOnAudioSessionChange(playerPrefs.volumeBoost)) {
+                if (playerPrefs.volumeBoost) {
                     onSetVolumeBoost(true)
                 }
             }

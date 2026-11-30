@@ -15,7 +15,7 @@ class VideoRepositoryMediaIdentitySourceTest {
         assertTrue(source.contains("private val mediaIdentityDao: MediaIdentityDao"))
         assertTrue(source.contains(".onEach { outcome ->"))
         assertTrue(source.contains("if (outcome is VideoScanOutcome.Success)"))
-        assertTrue(source.contains("syncMediaIdentities(outcome.videos)"))
+        assertTrue(source.contains("syncMediaIdentities(outcome.videos, outcome.hasFullAccess)"))
         assertTrue(source.contains("MediaFingerprintPolicy.fromFields"))
         assertTrue(source.contains("MediaIdentityMatcher.match"))
         assertTrue(source.contains("mediaIdentityDao.getByCurrentVideoId(video.id)"))

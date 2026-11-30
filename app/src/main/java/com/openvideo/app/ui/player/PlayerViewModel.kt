@@ -149,7 +149,16 @@ class PlayerViewModel @Inject constructor(
             currentPosition = activePlayer.currentPosition,
             duration = activePlayer.duration.takeIf { it > 0L } ?: 0L
         )
-        playerListener = object : androidx.media3.common.Player.Listener {
+        attachPlayerListener()
+        viewModelScope.launch {
+            val isFav = repository.isFavorite(id)
+            if (id == videoId) _uiState.value = _uiState.value.copy(isFavorite = isFav)
+        }
+        return true
+    }
+
+    private fun attachPlayerListener() {
+        val listener = object : androidx.media3.common.Player.Listener {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 if (!playWhenReady) resetNetworkAutoRetry()
             }
@@ -172,12 +181,8 @@ class PlayerViewModel @Inject constructor(
                 }
             }
         }
-        playerManager.addListener(playerListener!!)
-        viewModelScope.launch {
-            val isFav = repository.isFavorite(id)
-            if (id == videoId) _uiState.value = _uiState.value.copy(isFavorite = isFav)
-        }
-        return true
+        playerListener = listener
+        playerManager.addListener(listener)
     }
 
     fun setSessionQueue(videos: List<VideoItem>, token: String?) {
@@ -202,32 +207,7 @@ class PlayerViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(title = title)
 
         playerManager.initialize(uri)
-        playerListener = object : androidx.media3.common.Player.Listener {
-            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                if (!playWhenReady) resetNetworkAutoRetry()
-            }
-
-            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
-                applyPendingAudioSelection()
-            }
-
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
-                _uiState.value = _uiState.value.copy(isPlaying = isPlaying)
-            }
-
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                _uiState.value = _uiState.value.copy(
-                    duration = playerManager.duration
-                )
-                if (playbackState == androidx.media3.common.Player.STATE_READY) {
-                    resetNetworkAutoRetry()
-                    applyPendingAudioSelection()
-                    if (playbackPreferencesRestored) markPlaybackStarted()
-                    applyPendingRestore()
-                }
-            }
-        }
-        playerManager.addListener(playerListener!!)
+        attachPlayerListener()
         playerManager.setMediaUri(uri, requestHeaders)
 
         viewModelScope.launch {
@@ -573,10 +553,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun suggestedSubtitleExportFileName(): String =
-        SubtitleUtf8ExportPolicy.planSrtCopy(
-            items = _uiState.value.subtitles,
-            sourceName = currentVideoSource()
-        ).suggestedCopyName
+        SubtitleUtf8ExportPolicy.suggestedCopyName(currentVideoSource())
 
     suspend fun writeCurrentSubtitleDelayCorrectionExportTo(
         context: Context,
@@ -594,7 +571,7 @@ class PlayerViewModel @Inject constructor(
         }
         val delayPlan = SubtitleDelayCorrectionPolicy.planShiftedCopy(
             items = subtitles,
-            deltaMs = playerPrefs.subtitleDelayMs,
+            deltaMs = -playerPrefs.subtitleDelayMs.toLong(),
             sourceName = currentVideoSource()
         )
         val exportPlan = SubtitleUtf8ExportPolicy.planSrtCopy(
@@ -620,11 +597,9 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun suggestedSubtitleDelayCorrectionExportFileName(): String =
-        SubtitleDelayCorrectionPolicy.planShiftedCopy(
-            items = _uiState.value.subtitles,
-            deltaMs = playerPrefs.subtitleDelayMs,
-            sourceName = currentVideoSource()
-        ).suggestedCopyName
+        SubtitleDelayCorrectionPolicy.suggestedCopyName(
+            currentVideoSource(), -playerPrefs.subtitleDelayMs.toLong()
+        ).substringBeforeLast('.') + ".srt"
 
     fun currentSubtitleInfo(): SubtitleInfo =
         SubtitleInfoPolicy.summarize(

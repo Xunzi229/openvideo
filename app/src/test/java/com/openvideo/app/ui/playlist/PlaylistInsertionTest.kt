@@ -22,7 +22,7 @@ class PlaylistInsertionTest {
         val video = sampleVideo(id = 9)
         val existing = listOf(
             samplePlaylistVideo(videoId = 3, position = 0),
-            samplePlaylistVideo(videoId = 4, position = 1)
+            samplePlaylistVideo(videoId = 4, position = 4)
         )
 
         val result = PlaylistInsertion.createEntry(playlistId = 12, existing = existing, video = video)
@@ -34,7 +34,7 @@ class PlaylistInsertionTest {
                 videoTitle = "Video 9",
                 videoPath = "content://video/9",
                 videoDuration = 90_000,
-                position = 2
+                position = 5
             ),
             result
         )

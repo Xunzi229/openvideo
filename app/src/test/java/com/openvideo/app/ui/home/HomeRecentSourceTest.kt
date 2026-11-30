@@ -13,8 +13,8 @@ class HomeRecentSourceTest {
     fun recentCategoryUsesFixedLatestPlaybackOrderWithoutGlobalSortControls() {
         val source = String(Files.readAllBytes(homeViewModelSource()))
         val recentVideosBody = source
-            .substringAfter("val recentVideos: StateFlow<List<VideoItem>> = ")
-            .substringBefore("\n\n")
+            .substringAfter("private val recentVideosForFolderChips = ")
+            .substringBefore("\n")
 
         assertTrue(recentVideosBody.contains("filteredRecentVideos(recentCategoryVideos)"))
         assertFalse(recentVideosBody.contains("filteredSortedVideos(recentCategoryVideos)"))
@@ -24,7 +24,7 @@ class HomeRecentSourceTest {
     fun filteredRecentVideosDoesNotDependOnSortFieldOrSortOrder() {
         val source = String(Files.readAllBytes(homeViewModelSource()))
         val methodBody = source
-            .substringAfter("private fun filteredRecentVideos(source: Flow<List<VideoItem>>): StateFlow<List<VideoItem>> = combine(")
+            .substringAfter("private fun filteredRecentVideos(")
             .substringBefore("}.stateIn")
 
         assertFalse(methodBody.contains("_sortField"))
@@ -33,7 +33,7 @@ class HomeRecentSourceTest {
         assertFalse(methodBody.contains("SortField.SIZE"))
         assertFalse(methodBody.contains("SortField.DURATION"))
         assertFalse(methodBody.contains("SortField.DATE"))
-        assertTrue(methodBody.contains("applyLibraryFilters(folderFiltered, query, filters)"))
+        assertTrue(methodBody.contains("applyLibraryFilters(list, query, filters)"))
     }
 
     private fun homeViewModelSource(): Path {

@@ -12,20 +12,25 @@ object HistoryCleanupPolicy {
         localFileExists: (String) -> Boolean
     ): List<Long> {
         return history.mapNotNull { entity ->
-            val candidatePath = filesystemPath(entity.path)
-            val fileExists = candidatePath.isNotBlank() && localFileExists(candidatePath)
-            val inScanById = entity.videoId in scannedVideoIds
-            val inScanByPath = normalizePath(entity.path) in scannedPaths
-            val inScanByIdentity = entity.mediaIdentityId in activeMediaIdentityIds
-            if (!fileExists && !inScanById && !inScanByPath && !inScanByIdentity) entity.videoId else null
+            if (entity.videoId in scannedVideoIds || entity.mediaIdentityId in activeMediaIdentityIds ||
+                normalizePath(entity.path) in scannedPaths
+            ) return@mapNotNull null
+
+            val path = entity.path
+            val missing = when {
+                mediaStoreVideo.matches(path) -> true
+                path.startsWith("file://", ignoreCase = true) -> {
+                    val filePath = runCatching { java.net.URI(path).takeIf { it.authority.isNullOrEmpty() }?.path }.getOrNull()
+                    filePath != null && !localFileExists(filePath)
+                }
+                path.startsWith('/') -> !localFileExists(path)
+                else -> false // A local scan cannot establish availability of other sources.
+            }
+            entity.videoId.takeIf { missing }
         }
     }
 
-    private fun filesystemPath(path: String): String = when {
-        path.startsWith("file://") -> path.removePrefix("file://")
-        path.startsWith("content://") -> ""
-        else -> path
-    }
+    private val mediaStoreVideo = Regex("content://media/external/video/media/[0-9]+")
 
     private fun normalizePath(path: String): String =
         path.trim().replace('\\', '/').trimEnd('/')

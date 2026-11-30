@@ -42,22 +42,6 @@ class MediaLibraryPolicyTest {
     }
 
     @Test
-    fun sameScanSignatureDoesNotNeedPublishingAgain() {
-        val previous = MediaScanSignature.fromPaths(
-            listOf("/a.mp4" to 10L, "/b.mp4" to 20L)
-        )
-        val same = MediaScanSignature.fromPaths(
-            listOf("/b.mp4" to 20L, "/a.mp4" to 10L)
-        )
-        val changed = MediaScanSignature.fromPaths(
-            listOf("/a.mp4" to 10L, "/b.mp4" to 25L)
-        )
-
-        assertFalse(MediaLibraryPolicy.shouldPublishScan(previous, same))
-        assertTrue(MediaLibraryPolicy.shouldPublishScan(previous, changed))
-    }
-
-    @Test
     fun emptyStatePrioritizesPermissionAndScanErrors() {
         assertEquals(
             MediaLibraryEmptyState.PERMISSION_DENIED,

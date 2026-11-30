@@ -26,3 +26,6 @@ data class PlaylistVideoEntity(
     val videoDuration: Long,
     val position: Int = 0
 )
+
+fun List<PlaylistVideoEntity>.nextPlaylistPosition(): Int =
+    (maxOfOrNull { it.position } ?: -1) + 1

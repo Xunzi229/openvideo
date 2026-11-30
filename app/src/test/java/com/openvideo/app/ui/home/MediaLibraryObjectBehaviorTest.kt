@@ -20,16 +20,13 @@ class MediaLibraryObjectBehaviorTest {
     private fun video(id: Long, folder: String = "Movies") = VideoItem(id, "Episode $id", "content://media/$id", Uri.parse("content://media/$id"),
         100_000, 2_000_000_000, 3840, 2160, id * 100, null, "/$folder/$id.mp4", id * 200)
 
-    @Test fun visibleVideosAndScanSignaturesUseLibraryPathsAndModificationTimes() {
+    @Test fun visibleVideosUseLibraryPaths() {
         val first = video(1)
         val second = video(2, "Hidden")
         val third = video(3, "Other")
         val videos = listOf(first, second, third)
         assertEquals(listOf(first, third), MediaLibraryPolicy.visibleVideos(videos, listOf("/Hidden")))
         assertEquals(listOf(first), MediaLibraryPolicy.visibleVideos(videos, listOf("/Hidden"), "/Movies"))
-        assertEquals(listOf("/Hidden/2.mp4" to 400L, "/Movies/1.mp4" to 200L, "/Other/3.mp4" to 600L), MediaScanSignature.fromVideos(videos).entries)
-        assertFalse(MediaLibraryPolicy.shouldPublishScan(MediaScanSignature.fromVideos(videos), MediaScanSignature.fromVideos(videos.reversed())))
-        assertTrue(MediaLibraryPolicy.shouldPublishScan(MediaScanSignature.fromVideos(videos), MediaScanSignature.fromVideos(listOf(first.copy(dateModified = 300)))))
         assertFalse(MediaLibraryPolicy.shouldExposeStoredFallback(" ", emptyList()) { fail("blank path reached filesystem"); true })
         assertFalse(MediaLibraryPolicy.shouldExposeStoredFallback("/missing", emptyList()) { false })
     }

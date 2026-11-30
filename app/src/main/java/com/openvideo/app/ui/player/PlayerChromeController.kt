@@ -100,7 +100,7 @@ class PlayerChromeController(
         val lockButton = lockButtonProvider()
         lockButton.visibility = if (visibility.lockButtonVisible) View.VISIBLE else View.GONE
         lockButton.isSelected = visibility.lockButtonSelected
-        if (PlayerLockButtonStylePolicy.shouldUseAccentTint(visibility.lockButtonSelected)) {
+        if (visibility.lockButtonSelected) {
             lockButton.setColorFilter(ContextCompat.getColor(activity, R.color.player_accent))
         } else {
             lockButton.clearColorFilter()

@@ -686,7 +686,7 @@ class PlayerActivity : AppCompatActivity() {
         scheduleHideControls()
 
         // Restore playback position if remember_progress is on
-        if (PlayerSessionResumePolicy.shouldRestorePlaybackPosition(playerPrefs.rememberProgress)) {
+        if (playerPrefs.rememberProgress) {
             viewModel.restorePosition(id, explicitStartPositionMs)
         }
 

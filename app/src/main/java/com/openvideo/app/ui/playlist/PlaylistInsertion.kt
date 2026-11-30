@@ -1,6 +1,7 @@
 package com.openvideo.app.ui.playlist
 
 import com.openvideo.app.data.local.PlaylistVideoEntity
+import com.openvideo.app.data.local.nextPlaylistPosition
 import com.openvideo.app.data.model.VideoItem
 
 object PlaylistInsertion {
@@ -46,7 +47,7 @@ object PlaylistInsertion {
             videoTitle = video.title,
             videoPath = video.uri,
             videoDuration = video.duration,
-            position = existing.size
+            position = existing.nextPlaylistPosition()
         )
     }
 }

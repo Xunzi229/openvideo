@@ -107,6 +107,30 @@ class PlayerReviewRegressionTest {
 
     private fun error() = PlaybackException("timeout", null, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT)
 
+    @Test fun exportedCorrectionMatchesThePreviewForBothDelayDirections() = runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        val output = java.io.File.createTempFile("shifted", ".srt", app.cacheDir)
+        val cue = com.openvideo.app.core.subtitle.SubtitleItem(1, 10_000, 11_000, "cue")
+        vm.setSubtitles(listOf(cue))
+        try {
+            for (delay in listOf(500, -500)) {
+                prefs.subtitleDelayMs = delay
+                position = cue.startTimeMs - delay
+                vm.updatePosition()
+                assertEquals("cue", vm.getCurrentDualSubtitle()?.primary)
+                assertEquals(PlayerViewModel.SubtitleExportResult.Success,
+                    vm.writeCurrentSubtitleDelayCorrectionExportTo(app, Uri.fromFile(output)))
+                val exported = com.openvideo.app.core.subtitle.SrtParser.parse(output.readText()).single()
+                assertEquals(position, exported.startTimeMs)
+                assertEquals(position + 1000, exported.endTimeMs)
+                assertTrue(vm.suggestedSubtitleDelayCorrectionExportFileName().endsWith(".srt"))
+            }
+        } finally {
+            output.delete()
+        }
+        Unit
+    }
+
     @Test fun lifecyclePauseCancelsPendingNetworkRetry() {
         assertTrue(vm.handleNetworkAutoRetry(error()))
         prefs.bgAudio = false

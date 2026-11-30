@@ -59,6 +59,27 @@ class SeriesHistoryIntegrationTest {
         } finally { db.close() }
     }
 
+    @Test fun playlistReordersAndAppendsAfterMediaStoreIdChanges() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val db = Room.inMemoryDatabaseBuilder(context, VideoDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            val dao = db.playlistDao()
+            val identityId = db.mediaIdentityDao().insertIdentity(identity(101))
+            val original = PlaylistVideoEntity(0, 101, identityId, "Original", "/original.mp4", 120000, 0)
+            val playlist = dao.addToQuickPlaylist("Quick Playlist", original)
+            dao.addToQuickPlaylist("Quick Playlist", original.copy(videoId = 5, mediaIdentityId = null))
+            db.mediaIdentityDao().updateIdentity(identity(202).copy(identityId = identityId))
+            val resolved = dao.getVideosOnce(playlist).first()
+            assertEquals(202L, resolved.videoId)
+            dao.updatePositions(listOf(resolved.copy(position = 5)))
+            assertEquals(listOf(5L, 202L), dao.getVideosOnce(playlist).map { it.videoId })
+            dao.addToQuickPlaylist("Quick Playlist", original.copy(videoId = 202))
+            val rows = dao.getVideosOnce(playlist)
+            assertEquals(listOf(5L, 202L), rows.map { it.videoId })
+            assertEquals(6, rows.last().position)
+        } finally { db.close() }
+    }
+
     private fun identity(id: Long) = MediaIdentityEntity(currentVideoId = id, title = "movie",
         currentPath = "content://media/external/video/media/$id", normalizedPathKey = "/movie$id.mp4",
         normalizedTitleKey = "movie", sizeBytes = 1024, durationMs = 120000, width = 640, height = 480,

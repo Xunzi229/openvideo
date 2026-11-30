@@ -60,7 +60,7 @@ class PlayerHistorySourceTest {
 
         assertTrue(
             "PlayerViewModel should add its listener before setMediaUri so fast local files cannot miss STATE_READY history saving",
-            initialize.indexOf("playerManager.addListener(playerListener!!)") < initialize.indexOf("playerManager.setMediaUri(uri")
+            initialize.indexOf("attachPlayerListener()") in 0 until initialize.indexOf("playerManager.setMediaUri(uri")
         )
     }
 

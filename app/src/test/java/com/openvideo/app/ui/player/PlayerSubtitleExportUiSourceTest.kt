@@ -61,7 +61,7 @@ class PlayerSubtitleExportUiSourceTest {
         assertTrue(block.contains("playerPrefs.subtitleDelayMs"))
         assertTrue(block.contains("SubtitleExportResult.NoDelay"))
         assertTrue(block.contains("SubtitleDelayCorrectionPolicy.planShiftedCopy("))
-        assertTrue(block.contains("deltaMs = playerPrefs.subtitleDelayMs"))
+        assertTrue(block.contains("deltaMs = -playerPrefs.subtitleDelayMs.toLong()"))
         assertTrue(block.contains("SubtitleUtf8ExportPolicy.planSrtCopy("))
         assertTrue(block.contains("items = delayPlan.items"))
         assertTrue(block.contains("context.contentResolver.openOutputStream(uri)"))

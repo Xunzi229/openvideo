@@ -39,16 +39,6 @@ class PlayerBasicPolicyBranchTest {
     }
 
     @Test
-    fun appliesBothStatesOfPlaybackPreferenceSwitches() {
-        for (enabled in listOf(false, true)) {
-            assertEquals(enabled, PlayerSessionResumePolicy.shouldRestorePlaybackPosition(enabled))
-            assertEquals(enabled, PlayerScreenOnPolicy.shouldKeepScreenOn(enabled))
-            assertEquals(enabled, PlayerVolumeBoostApplyPolicy.shouldReapplyOnAudioSessionChange(enabled))
-            assertEquals(enabled, PlayerLockButtonStylePolicy.shouldUseAccentTint(enabled))
-        }
-    }
-
-    @Test
     fun abLoopButtonsShowSetAndLoopingButClearInvalidOrCancelledPoints() {
         val states = mapOf(
             PlayerAbLoopEvent.POINT_A_SET to true,

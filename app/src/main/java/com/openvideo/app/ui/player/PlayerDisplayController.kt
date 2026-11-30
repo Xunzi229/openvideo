@@ -74,7 +74,7 @@ class PlayerDisplayController(
             controlsContainer.alpha = controlsChromeMaxAlpha()
         }
 
-        if (PlayerScreenOnPolicy.shouldKeepScreenOn(playerPrefs.keepScreenOn)) {
+        if (playerPrefs.keepScreenOn) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

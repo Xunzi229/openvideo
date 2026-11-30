@@ -44,7 +44,7 @@ class PlayerPipSourceTest {
         assertTrue(source.contains("enterPictureInPicture(decision)"))
         assertTrue(source.contains("@RequiresApi(Build.VERSION_CODES.O)"))
         assertTrue(source.contains("private fun enterPictureInPicture(decision: PlayerPipDecision)"))
-        assertTrue(source.contains("if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {"))
+        assertTrue(source.contains("Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && activity.isInPictureInPictureMode"))
         assertTrue(source.contains("activity.isInPictureInPictureMode"))
     }
 

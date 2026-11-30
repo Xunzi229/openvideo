@@ -10,12 +10,14 @@ object MediaLibraryPermissionPolicy {
         sdkInt: Int = Build.VERSION.SDK_INT
     ): Boolean = requiredPermissions(sdkInt).any(isPermissionGranted)
 
-    fun requiredPermissions(sdkInt: Int = Build.VERSION.SDK_INT): Array<String> = when {
-        sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> arrayOf(
-            Manifest.permission.READ_MEDIA_VIDEO,
-            Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
-        )
-        sdkInt >= Build.VERSION_CODES.TIRAMISU -> arrayOf(Manifest.permission.READ_MEDIA_VIDEO)
-        else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
-    }
+    fun fullReadPermission(sdkInt: Int = Build.VERSION.SDK_INT): String =
+        if (sdkInt >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.READ_MEDIA_VIDEO
+        else Manifest.permission.READ_EXTERNAL_STORAGE
+
+    fun requiredPermissions(sdkInt: Int = Build.VERSION.SDK_INT): Array<String> =
+        if (sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            arrayOf(fullReadPermission(sdkInt), Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+        } else {
+            arrayOf(fullReadPermission(sdkInt))
+        }
 }

@@ -1,30 +1,33 @@
 package com.openvideo.app.ui.playlist
 
-import com.openvideo.app.data.local.PlaylistDao
+import androidx.room.withTransaction
+import com.openvideo.app.data.local.VideoDatabase
 import com.openvideo.app.data.local.PlaylistEntity
 import com.openvideo.app.data.local.MediaIdentityDao
 import com.openvideo.app.data.model.VideoItem
 import javax.inject.Inject
 
 class PlaylistEditor @Inject constructor(
-    private val playlistDao: PlaylistDao,
+    private val database: VideoDatabase,
     private val mediaIdentityDao: MediaIdentityDao
 ) {
 
-    suspend fun addToPlaylist(playlistId: Long, video: VideoItem): Boolean {
+    private val playlistDao = database.playlistDao()
+
+    suspend fun addToPlaylist(playlistId: Long, video: VideoItem): Boolean = database.withTransaction {
         val existing = playlistDao.getVideosOnce(playlistId)
         val mediaIdentityId = mediaIdentityDao.getByCurrentVideoId(video.id)?.identityId
-        val entry = PlaylistInsertion.createEntry(playlistId, existing, video, mediaIdentityId) ?: return false
+        val entry = PlaylistInsertion.createEntry(playlistId, existing, video, mediaIdentityId) ?: return@withTransaction false
 
         playlistDao.insertVideo(entry)
         touchPlaylist(playlistId)
-        return true
+        true
     }
 
-    suspend fun createPlaylistWithVideo(name: String, video: VideoItem): Long {
+    suspend fun createPlaylistWithVideo(name: String, video: VideoItem): Long = database.withTransaction {
         val playlistId = playlistDao.insert(PlaylistEntity(name = name))
         addToPlaylist(playlistId, video)
-        return playlistId
+        playlistId
     }
 
     private suspend fun touchPlaylist(playlistId: Long) {
