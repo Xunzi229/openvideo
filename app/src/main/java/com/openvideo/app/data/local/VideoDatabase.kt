@@ -16,7 +16,7 @@ import androidx.room.RoomDatabase
         MediaSourceEntity::class,
         NetworkRecentItemEntity::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 abstract class VideoDatabase : RoomDatabase() {

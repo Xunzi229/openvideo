@@ -44,7 +44,7 @@ class MediaSmartListPolicyTest {
             )
         )
 
-        assertEquals(listOf(2L, 3L), result.map { it.id })
+        assertEquals(listOf(2L), result.map { it.id })
     }
 
     @Test

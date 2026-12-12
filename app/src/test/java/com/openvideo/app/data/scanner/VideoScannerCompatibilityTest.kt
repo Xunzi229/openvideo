@@ -12,6 +12,10 @@ import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
 import android.os.Build
+import android.os.ParcelFileDescriptor
+import com.openvideo.app.core.media.MediaAvailabilityResolver
+import com.openvideo.app.ui.sources.SourceRecentPlaybackLabels
+import com.openvideo.app.ui.sources.SourceRecentPlaybackPolicy
 import com.openvideo.app.data.model.VideoItem
 import com.openvideo.app.ui.home.MediaLibraryPermissionPolicy
 import kotlinx.coroutines.flow.first
@@ -45,6 +49,26 @@ class VideoScannerCompatibilityTest {
         provider = VideoMediaProvider()
         ShadowContentResolver.registerProviderInternal("media", provider)
         scanner = VideoScanner(app)
+    }
+
+    @Test
+    @Config(sdk = [29, 33])
+    fun sourceRecentChecksContentAccessInsteadOfTreatingMediaStoreUriAsFile() {
+        provider.attachInfo(app, android.content.pm.ProviderInfo().apply { authority = "media" })
+        provider.rows = listOf(VideoRow(42))
+        val video = successfulScan().single()
+        val row = HistoryEntity(video.id, null, video.title, video.path, 120000, 30000, 1)
+        val availability = MediaAvailabilityResolver(app.contentResolver)
+        fun recent() = SourceRecentPlaybackPolicy.buildItems(listOf(row), emptyList(),
+            SourceRecentPlaybackLabels.englishDefaults(), 5, availability::isReadable).single()
+        assertTrue(video.path.startsWith("content://"))
+        assertTrue(recent().isPlayable)
+        assertEquals("25%", recent().detailLabel)
+        provider.failure = SecurityException("revoked")
+        assertFalse(recent().isPlayable)
+        provider.failure = null
+        provider.rows = emptyList()
+        assertFalse(recent().isPlayable)
     }
 
     @Test
@@ -234,6 +258,14 @@ private data class MediaQuery(
 
 /** Enforces the AOSP video-view schema, including rejection of unknown projection columns. */
 private class VideoMediaProvider : ContentProvider() {
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+        failure?.let { throw it }
+        if (rows.none { it.id.toString() == uri.lastPathSegment }) throw java.io.FileNotFoundException()
+        val file = java.io.File(RuntimeEnvironment.getApplication().cacheDir, "test-media.mp4")
+        file.createNewFile()
+        return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+    }
+
     @Volatile var rows: List<VideoRow> = emptyList()
     @Volatile var failure: RuntimeException? = null
     val queries: MutableList<MediaQuery> = Collections.synchronizedList(mutableListOf())

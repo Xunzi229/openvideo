@@ -53,6 +53,7 @@ class CompatibilityPlayerViewModel @Inject constructor(
                     thumbnailUri = null
                 ),
                 position = if (playbackEnded) 0L else positionMs,
+                completed = playbackEnded,
                 speed = request.speed,
                 aspectRatioKey = playerPrefs.aspectRatio.key,
                 contentFrameKey = playerPrefs.contentFrameMode.key,

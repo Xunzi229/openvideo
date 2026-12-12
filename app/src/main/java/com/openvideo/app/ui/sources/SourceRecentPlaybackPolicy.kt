@@ -2,9 +2,10 @@ package com.openvideo.app.ui.sources
 
 import android.content.Context
 import com.openvideo.app.R
+import com.openvideo.app.core.metadata.WatchProgress
+import com.openvideo.app.core.metadata.WatchState
 import com.openvideo.app.data.local.HistoryEntity
 import com.openvideo.app.data.local.NetworkRecentItemEntity
-import kotlin.math.roundToInt
 
 enum class SourceRecentPlaybackType {
     LOCAL,
@@ -65,7 +66,9 @@ object SourceRecentPlaybackPolicy {
         localFileExists: (String) -> Boolean
     ): List<SourceRecentPlaybackItem> {
         if (maxItems <= 0) return emptyList()
-        val localItems = history.filterNot { entity -> isNetworkPlaybackUri(entity.path) }.map { entity ->
+        val recentLocal = history.filterNot { entity -> isNetworkPlaybackUri(entity.path) }
+            .sortedByDescending { it.timestamp }.take(maxItems)
+        val localItems = recentLocal.map { entity ->
             val playable = localFileExists(entity.path)
             SourceRecentPlaybackItem(
                 stableId = "local:${entity.videoId}",
@@ -105,9 +108,8 @@ object SourceRecentPlaybackPolicy {
         playable: Boolean
     ): String {
         if (!playable) return labels.missingFile
-        if (entity.lastPosition <= 0L || entity.duration <= 0L) return labels.completed
-        val ratio = (entity.lastPosition.toDouble() / entity.duration.toDouble()).coerceIn(0.0, 1.0)
-        return labels.progressPercent((ratio * 100).roundToInt())
+        if (WatchProgress.state(entity.lastPosition, entity.duration, entity.completed) == WatchState.COMPLETED) return labels.completed
+        return labels.progressPercent(WatchProgress.percent(entity.lastPosition, entity.duration))
     }
 
     private fun isNetworkPlaybackUri(path: String): Boolean {

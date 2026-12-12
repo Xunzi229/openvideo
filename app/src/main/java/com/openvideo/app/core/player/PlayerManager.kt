@@ -21,6 +21,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import com.openvideo.app.core.network.NetworkPlaybackHeaderPolicy
 import com.openvideo.app.core.prefs.AspectRatio
+import com.openvideo.app.data.model.VideoItem
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -48,6 +49,7 @@ class PlayerManager @Inject constructor(
     private val mediaExport = PlayerMediaExportController(context)
     private var httpDataSourceFactory: DefaultHttpDataSource.Factory? = null
     private var mediaRequestHeaders: Map<String, String> = emptyMap()
+    private var backgroundProgress: BackgroundPlaybackProgress? = null
 
     var decodeMode = DecodeMode.HARD
     var renderMode = RenderMode.SURFACE
@@ -92,7 +94,19 @@ class PlayerManager @Inject constructor(
         return player
     }
 
+    fun startBackgroundProgress(video: VideoItem, save: (VideoItem, Long, Boolean) -> Unit) {
+        val current = player ?: return
+        if (backgroundProgress != null || current.currentMediaItem?.localConfiguration?.uri != video.uri) return
+        backgroundProgress = BackgroundPlaybackProgress(current, video, save).also { it.start() }
+    }
+
+    fun stopBackgroundProgress() {
+        backgroundProgress?.stop()
+        backgroundProgress = null
+    }
+
     fun release() {
+        stopBackgroundProgress()
         videoEffects.clearEffects()
         audioEffects.releaseAll()
         player?.release()
@@ -103,6 +117,7 @@ class PlayerManager @Inject constructor(
     }
 
     fun setMediaUri(uri: Uri, requestHeaders: Map<String, String> = emptyMap(), startPositionMs: Long? = null) {
+        stopBackgroundProgress()
         mediaRequestHeaders = requestHeaders.toMap()
         httpDataSourceFactory?.setDefaultRequestProperties(
             NetworkPlaybackHeaderPolicy.defaultRequestProperties() + requestHeaders

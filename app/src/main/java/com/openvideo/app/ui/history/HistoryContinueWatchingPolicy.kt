@@ -1,7 +1,8 @@
 package com.openvideo.app.ui.history
 
+import com.openvideo.app.core.metadata.WatchProgress
+import com.openvideo.app.core.metadata.WatchState
 import com.openvideo.app.data.local.HistoryEntity
-import kotlin.math.roundToInt
 
 data class HistoryContinueWatchingItem(
     val entity: HistoryEntity,
@@ -35,9 +36,8 @@ object HistoryContinueWatchingPolicy {
         available: Boolean
     ): String {
         if (!available) return labels.missingFile
-        if (entity.lastPosition <= 0L || entity.duration <= 0L) return labels.completed
-        val ratio = (entity.lastPosition.toDouble() / entity.duration.toDouble()).coerceIn(0.0, 1.0)
-        return labels.progressPercent((ratio * 100).roundToInt())
+        if (WatchProgress.state(entity.lastPosition, entity.duration, entity.completed) == WatchState.COMPLETED) return labels.completed
+        return labels.progressPercent(WatchProgress.percent(entity.lastPosition, entity.duration))
     }
 
     private fun relativeTimeLabel(

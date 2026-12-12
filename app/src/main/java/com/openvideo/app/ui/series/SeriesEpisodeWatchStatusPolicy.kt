@@ -2,7 +2,8 @@ package com.openvideo.app.ui.series
 
 import android.content.Context
 import com.openvideo.app.R
-import kotlin.math.roundToInt
+import com.openvideo.app.core.metadata.WatchProgress
+import com.openvideo.app.core.metadata.WatchState
 
 enum class SeriesEpisodeWatchState {
     UNWATCHED,
@@ -35,24 +36,15 @@ data class SeriesEpisodeWatchStatusLabels(
 }
 
 object SeriesEpisodeWatchStatusPolicy {
-    private const val COMPLETED_WINDOW_MS = 10_000L
-
-    fun status(historyLastPositionMs: Long?, durationMs: Long): SeriesEpisodeWatchStatus {
-        val position = historyLastPositionMs?.takeIf { it > 0L }
-            ?: return SeriesEpisodeWatchStatus(SeriesEpisodeWatchState.UNWATCHED)
-        if (durationMs <= 0L) {
-            return SeriesEpisodeWatchStatus(SeriesEpisodeWatchState.COMPLETED)
+    fun status(historyLastPositionMs: Long?, durationMs: Long, completed: Boolean = false): SeriesEpisodeWatchStatus =
+        when (WatchProgress.state(historyLastPositionMs, durationMs, completed)) {
+            WatchState.NOT_STARTED -> SeriesEpisodeWatchStatus(SeriesEpisodeWatchState.UNWATCHED)
+            WatchState.COMPLETED -> SeriesEpisodeWatchStatus(SeriesEpisodeWatchState.COMPLETED)
+            WatchState.IN_PROGRESS -> SeriesEpisodeWatchStatus(
+                SeriesEpisodeWatchState.IN_PROGRESS,
+                WatchProgress.percent(historyLastPositionMs ?: 0L, durationMs)
+            )
         }
-        if (position >= (durationMs - COMPLETED_WINDOW_MS).coerceAtLeast(0L)) {
-            return SeriesEpisodeWatchStatus(SeriesEpisodeWatchState.COMPLETED)
-        }
-        val percent = ((position.toDouble() / durationMs.toDouble()).coerceIn(0.0, 1.0) * 100)
-            .roundToInt()
-        return SeriesEpisodeWatchStatus(
-            state = SeriesEpisodeWatchState.IN_PROGRESS,
-            progressPercent = percent
-        )
-    }
 
     fun label(
         status: SeriesEpisodeWatchStatus,

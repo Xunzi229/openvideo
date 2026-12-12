@@ -16,6 +16,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.openvideo.app.R
+import com.openvideo.app.core.media.MediaAvailabilityResolver
 import com.openvideo.app.core.network.NetworkPlaybackHeaderPolicy
 import com.openvideo.app.core.network.WebDavConnectionClient
 import com.openvideo.app.core.network.WebDavConnectionPolicy
@@ -30,9 +31,10 @@ import com.openvideo.app.ui.player.PlayerActivityIntents
 import com.openvideo.app.ui.player.NetworkOpenUrlDialog
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
-import java.io.File
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -124,15 +126,17 @@ class SourcesFragment : Fragment() {
 
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                val availability = MediaAvailabilityResolver(requireContext().contentResolver)
+                val labels = SourceRecentPlaybackLabels.from(requireContext())
                 combine(repository.getHistory(), repository.getNetworkRecentUrls()) { history, networkRecent ->
                     SourceRecentPlaybackPolicy.buildItems(
                         history = history,
                         networkRecent = networkRecent,
-                        labels = SourceRecentPlaybackLabels.from(requireContext()),
+                        labels = labels,
                         maxItems = MAX_RECENT_PLAYBACK_ITEMS,
-                        localFileExists = { path -> File(path).exists() }
+                        localFileExists = availability::isReadable
                     )
-                }.collect { items ->
+                }.flowOn(Dispatchers.IO).collect { items ->
                     hasRecentPlayback = items.isNotEmpty()
                     recentAdapter.submitList(items)
                     recentEmpty.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE

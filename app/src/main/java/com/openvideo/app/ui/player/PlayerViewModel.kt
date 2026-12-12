@@ -73,6 +73,7 @@ class PlayerViewModel @Inject constructor(
     val currentVideoUri: Uri? get() = videoUri
     private var videoPath: String = ""
     private var requestHeaders: Map<String, String> = emptyMap()
+    private var backgroundPlayback = false
     val currentRequestHeaders: Map<String, String> get() = requestHeaders.toMap()
     private val subtitleLoadMutex = Mutex()
     private val primarySubtitleRequest = LatestPlayerRequest()
@@ -121,8 +122,9 @@ class PlayerViewModel @Inject constructor(
         _uiState.value = _uiState.value.withoutSubtitles()
     }
 
-    fun isActiveSessionFor(videoId: Long): Boolean =
-        videoId != 0L && this.videoId == videoId && player != null
+    fun isActiveSessionFor(videoId: Long, uri: Uri): Boolean =
+        videoId != 0L && this.videoId == videoId && videoUri == uri && playerListener != null &&
+            player?.currentMediaItem?.localConfiguration?.uri == uri
 
     fun adoptActiveSession(
         uri: Uri,
@@ -178,6 +180,7 @@ class PlayerViewModel @Inject constructor(
                     applyPendingAudioSelection()
                     if (playbackPreferencesRestored) markPlaybackStarted()
                     applyPendingRestore()
+                    if (backgroundPlayback) setBackgroundPlayback(true)
                 }
             }
         }
@@ -222,7 +225,9 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             val history = repository.getHistory(videoId)
             if (videoId != this@PlayerViewModel.videoId || generation != mediaGeneration) return@launch
+            if (history?.completed == true) return@launch
             val restorePositionMs = history?.lastPosition?.takeIf { it > 0 } ?: fallbackPositionMs
+            if (history != null && PlaybackResumePolicy.restoreTarget(restorePositionMs, history.duration) == null) return@launch
             if (restorePositionMs > 0) {
                 pendingRestorePosition = restorePositionMs
                 applyPendingRestore()
@@ -709,16 +714,32 @@ class PlayerViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(aspectRatio = ratio)
     }
 
+    fun setBackgroundPlayback(enabled: Boolean) {
+        backgroundPlayback = enabled
+        if (enabled) {
+            val uri = videoUri ?: return
+            playerManager.startBackgroundProgress(currentHistoryVideoItem(uri), repository::saveBackgroundProgress)
+        } else {
+            playerManager.stopBackgroundProgress()
+        }
+    }
+
     fun saveHistory() {
-        viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { persistCurrentPlaybackProgress() }
+        viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            withContext(kotlinx.coroutines.NonCancellable) { persistCurrentPlaybackProgress() }
+        }
     }
 
     private suspend fun persistCurrentPlaybackProgress() {
         val uri = videoUri ?: return
+        if (player?.currentMediaItem?.localConfiguration?.uri != uri) return
         val selectedAudioTrack = selectedAudioTrack()
         repository.saveHistory(
             currentHistoryVideoItem(uri),
             currentPersistablePosition(),
+            completed = playerManager.playbackState == Player.STATE_ENDED,
+            preserveProgress = playerManager.playbackState != Player.STATE_ENDED &&
+                playerManager.playbackState != Player.STATE_READY && playerManager.currentPosition <= 0L,
             speed = playerPrefs.speed,
             aspectRatioKey = playerPrefs.aspectRatio.key,
             contentFrameKey = playerPrefs.contentFrameMode.key,
@@ -803,6 +824,8 @@ class PlayerViewModel @Inject constructor(
             repository.saveHistory(
                 item,
                 history?.lastPosition ?: 0L,
+                completed = history?.completed == true,
+                preserveProgress = true,
                 speed = playerPrefs.speed,
                 aspectRatioKey = playerPrefs.aspectRatio.key,
                 contentFrameKey = playerPrefs.contentFrameMode.key,

@@ -632,7 +632,7 @@ class PlayerActivity : AppCompatActivity() {
         }
         viewModel.setSessionQueue(sessionQueue, sessionQueueToken)
 
-        val warmResume = viewModel.isActiveSessionFor(id) || viewModel.adoptActiveSession(
+        val warmResume = viewModel.isActiveSessionFor(id, playbackUri) || viewModel.adoptActiveSession(
             playbackUri,
             title,
             id,
@@ -685,8 +685,7 @@ class PlayerActivity : AppCompatActivity() {
 
         scheduleHideControls()
 
-        // Restore playback position if remember_progress is on
-        if (playerPrefs.rememberProgress) {
+        if (PlaybackResumePolicy.shouldRestore(playerPrefs.rememberProgress, warmResume)) {
             viewModel.restorePosition(id, explicitStartPositionMs)
         }
 

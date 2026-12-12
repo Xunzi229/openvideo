@@ -94,6 +94,7 @@ data class SeriesEpisodeUiState(
                 isAvailable = SeriesEpisodeAvailabilityPolicy.isAvailable(entity.videoPath),
                 watchStatus = SeriesEpisodeWatchStatusPolicy.status(
                     historyLastPositionMs = entity.historyLastPositionMs,
+                    completed = entity.historyCompleted,
                     durationMs = entity.videoDuration
                 )
             )

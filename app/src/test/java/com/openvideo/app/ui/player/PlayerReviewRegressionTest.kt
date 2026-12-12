@@ -94,7 +94,7 @@ class PlayerReviewRegressionTest {
         assertTrue(vm.adoptActiveSession(uri, "video", 1, uri.toString()))
     }
 
-    @After fun cleanup() { store.clear(); db.close() }
+    @After fun cleanup() { vm.setBackgroundPlayback(false); store.clear(); db.close() }
 
     private fun awaitCondition(condition: () -> Boolean) {
         val deadline = System.nanoTime() + 5_000_000_000L
@@ -106,6 +106,64 @@ class PlayerReviewRegressionTest {
     }
 
     private fun error() = PlaybackException("timeout", null, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT)
+
+    @Test fun warmResumeRequiresTheSameMediaAndAnAttachedListener() {
+        assertTrue(vm.isActiveSessionFor(1, uri))
+        assertFalse(vm.isActiveSessionFor(1, Uri.parse("https://host/other.mp4")))
+        vm.detachFromActiveSession()
+        assertFalse(vm.isActiveSessionFor(1, uri))
+        assertTrue(vm.adoptActiveSession(uri, "video", 1, uri.toString()))
+        assertTrue(vm.isActiveSessionFor(1, uri))
+        assertEquals(1, listeners.size)
+    }
+
+    @Test fun completedProgressSurvivesReadyCallbacksButReplayClearsIt() {
+        state = Player.STATE_ENDED
+        vm.saveHistory()
+        awaitCondition { runBlocking { db.historyDao().getByVideoId(1)?.completed == true } }
+        assertEquals(0L, runBlocking { db.historyDao().getByVideoId(1)!!.lastPosition })
+        state = Player.STATE_READY
+        listeners.toList().forEach { it.onPlaybackStateChanged(state) }
+        position = 12_000L
+        vm.saveHistory()
+        awaitCondition { runBlocking { db.historyDao().getByVideoId(1)?.lastPosition == position } }
+        assertFalse(runBlocking { db.historyDao().getByVideoId(1)!!.completed })
+    }
+
+    @Test fun backgroundCheckpointSurvivesViewModelDisposalAndPreservesPreferences() {
+        prefs.bgAudio = true
+        prefs.pauseOnExit = false
+        prefs.speed = 1.5f
+        val lifecycle = PlayerLifecycleController(vm, prefs, { false }, { false }, {}, {}, {}, {}, {}, {}, {}, {}, {})
+        lifecycle.onPause()
+        vm.detachFromActiveSession()
+        store.clear()
+        awaitCondition { runBlocking { db.historyDao().getByVideoId(1)?.lastPosition == 42_000L } }
+        position = 57_000L
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5))
+        awaitCondition { runBlocking { db.historyDao().getByVideoId(1)?.lastPosition == position } }
+        assertEquals(1.5f, runBlocking { db.historyDao().getByVideoId(1)!!.speed })
+        state = Player.STATE_ENDED
+        ready = false
+        listeners.toList().forEach { it.onPlaybackStateChanged(state) }
+        awaitCondition { runBlocking { db.historyDao().getByVideoId(1)?.completed == true } }
+        assertEquals(0L, runBlocking { db.historyDao().getByVideoId(1)!!.lastPosition })
+    }
+
+    @Test fun foregroundReturnFlushesProgressAndRemovesBackgroundTimer() {
+        prefs.bgAudio = true
+        prefs.pauseOnExit = false
+        val lifecycle = PlayerLifecycleController(vm, prefs, { false }, { false }, {}, {}, {}, {}, {}, {}, {}, {}, {})
+        lifecycle.onPause()
+        awaitCondition { runBlocking { db.historyDao().getByVideoId(1)?.lastPosition == position } }
+        position = 48_000L
+        lifecycle.onResume()
+        awaitCondition { runBlocking { db.historyDao().getByVideoId(1)?.lastPosition == 48_000L } }
+        assertEquals(1, listeners.size)
+        position = 60_000L
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
+        assertEquals(48_000L, runBlocking { db.historyDao().getByVideoId(1)!!.lastPosition })
+    }
 
     @Test fun exportedCorrectionMatchesThePreviewForBothDelayDirections() = runBlocking {
         val app = RuntimeEnvironment.getApplication()

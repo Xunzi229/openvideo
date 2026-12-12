@@ -43,7 +43,7 @@ class HistoryContinueWatchingPolicyTest {
     fun buildItemsShowsCompletedWhenResumeProgressIsReset() {
         val labels = HistoryContinueWatchingLabels.englishDefaults()
         val items = HistoryContinueWatchingPolicy.buildItems(
-            history = listOf(history(duration = 90_000, lastPosition = 0)),
+            history = listOf(history(duration = 90_000, lastPosition = 0).copy(completed = true)),
             labels = labels,
             nowMs = 10_000,
             isAvailable = { true }

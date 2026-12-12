@@ -1,11 +1,12 @@
 package com.openvideo.app.ui.player
 
-object PlaybackResumePolicy {
-    private const val ENDING_WINDOW_MS = 10_000L
+import com.openvideo.app.core.metadata.WatchProgress
+import com.openvideo.app.core.metadata.WatchState
 
-    fun restoreTarget(savedPositionMs: Long, durationMs: Long): Long? {
-        if (savedPositionMs <= 0) return null
-        if (durationMs <= 0) return savedPositionMs
-        return savedPositionMs.takeIf { it < durationMs - ENDING_WINDOW_MS }
-    }
+object PlaybackResumePolicy {
+    fun shouldRestore(rememberProgress: Boolean, warmResume: Boolean): Boolean =
+        rememberProgress && !warmResume
+
+    fun restoreTarget(savedPositionMs: Long, durationMs: Long): Long? =
+        savedPositionMs.takeIf { WatchProgress.state(it, durationMs) == WatchState.IN_PROGRESS }
 }

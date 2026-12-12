@@ -82,6 +82,7 @@ object HomeSmartListBuilder {
                 height = video.height,
                 dateAdded = video.dateAdded,
                 lastPositionMs = latestHistory?.lastPosition,
+                completed = latestHistory?.completed == true,
                 hasExternalSubtitle = latestHistory?.externalSubtitleUri?.isNotBlank() == true,
                 isHdr = false
             )

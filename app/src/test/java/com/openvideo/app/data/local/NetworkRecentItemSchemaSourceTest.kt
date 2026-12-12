@@ -35,7 +35,7 @@ class NetworkRecentItemSchemaSourceTest {
         assertTrue(daoSource.contains("suspend fun deleteAll()"))
 
         assertTrue(databaseSource.contains("NetworkRecentItemEntity::class"))
-        assertTrue(databaseSource.contains("version = 10"))
+        assertTrue(databaseSource.contains("version = 11"))
         assertTrue(databaseSource.contains("abstract fun networkRecentItemDao(): NetworkRecentItemDao"))
         assertTrue(appModuleSource.contains("fun provideNetworkRecentItemDao(db: VideoDatabase): NetworkRecentItemDao"))
     }

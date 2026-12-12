@@ -24,7 +24,7 @@ class SourcesRecentPlaybackSourceTest {
         assertTrue(source.contains("combine(repository.getHistory(), repository.getNetworkRecentUrls())"))
         assertTrue(source.contains("SourceRecentPlaybackPolicy.buildItems("))
         assertTrue(source.contains("SourceRecentPlaybackLabels.from(requireContext())"))
-        assertTrue(source.contains("File(path).exists()"))
+        assertTrue(source.contains("availability::isReadable"))
     }
 
     @Test

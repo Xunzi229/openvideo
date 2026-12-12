@@ -38,7 +38,7 @@ class MediaSourceSchemaSourceTest {
         assertTrue(daoSource.contains("suspend fun markUsed(sourceId: Long, lastUsedAt: Long)"))
 
         assertTrue(databaseSource.contains("MediaSourceEntity::class"))
-        assertTrue(databaseSource.contains("version = 10"))
+        assertTrue(databaseSource.contains("version = 11"))
         assertTrue(databaseSource.contains("abstract fun mediaSourceDao(): MediaSourceDao"))
         assertTrue(appModuleSource.contains("fun provideMediaSourceDao(db: VideoDatabase): MediaSourceDao"))
     }

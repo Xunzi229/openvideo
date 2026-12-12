@@ -18,6 +18,7 @@ class PlayerLifecycleController(
     private val onActivityForegroundChanged: (Boolean) -> Unit
 ) {
     fun onResume() {
+        viewModel.setBackgroundPlayback(false)
         onActivityForegroundChanged(true)
         val decision = PlayerLifecyclePolicy.onResume()
         if (decision.stopPlaybackService) onStopPlaybackService()
@@ -36,6 +37,7 @@ class PlayerLifecycleController(
             isPlaying = viewModel.player?.playWhenReady == true
         )
         if (decision.saveHistory) viewModel.saveHistory()
+        viewModel.setBackgroundPlayback(!decision.pausePlayer && !isFinishingProvider())
         if (decision.pausePlayer) {
             if (decision.unlockBeforePause) onUnlockPlayerForPause()
             viewModel.pausePlayback()

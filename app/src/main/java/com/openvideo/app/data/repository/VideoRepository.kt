@@ -41,9 +41,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Locale
 import javax.inject.Inject
@@ -243,11 +245,11 @@ class VideoRepository @Inject constructor(
     private suspend fun resolveMediaIdentityId(video: VideoItem): Long? {
         // Playback snapshots may lack scanner metadata. Reuse only an existing
         // identity for the same ID AND source, rather than inventing a fingerprint.
-        if (video.size <= 0L) {
-            return mediaIdentityDao.getByCurrentVideoId(video.id)
-                ?.takeIf { it.currentPath == video.path || it.currentPath == video.uri.toString() }
-                ?.identityId
-        }
+        val current = mediaIdentityDao.getByCurrentVideoId(video.id)
+        if (current != null && (current.currentPath == video.path || current.currentPath == video.uri.toString()) &&
+            (video.size <= 0L || current.sizeBytes == video.size)
+        ) return current.identityId
+        if (video.size <= 0L) return null
         val fingerprint = MediaFingerprintPolicy.fromFields(
             title = video.title,
             pathOrUri = video.libraryPath,
@@ -281,7 +283,7 @@ class VideoRepository @Inject constructor(
         )
 
     // History
-    fun getHistory(): Flow<List<HistoryEntity>> = historyDao.getAll()
+    fun getHistory(): Flow<List<HistoryEntity>> = historyDao.getAllWithIdentityFallback().distinctUntilChanged()
 
     fun getMediaSources(): Flow<List<MediaSourceEntity>> = mediaSourceDao.getAll()
 
@@ -383,6 +385,13 @@ class VideoRepository @Inject constructor(
 
     suspend fun clearNetworkRecentUrls() = networkRecentItemDao.deleteAll()
 
+    fun saveBackgroundProgress(video: VideoItem, position: Long, completed: Boolean) {
+        val timestamp = System.currentTimeMillis()
+        repositoryScope.launch {
+            historyDao.updateProgress(video.id, video.path, position, completed, timestamp)
+        }
+    }
+
     suspend fun saveHistory(
         video: VideoItem,
         position: Long,
@@ -393,17 +402,21 @@ class VideoRepository @Inject constructor(
         subtitlesEnabled: Boolean,
         audioTrackGroupIndex: Int,
         audioTrackIndex: Int,
-        audioMuted: Boolean
+        audioMuted: Boolean,
+        completed: Boolean = false,
+        preserveProgress: Boolean = false
     ) {
-        historyDao.upsert(
+        val timestamp = System.currentTimeMillis()
+        historyDao.save(
             HistoryEntity(
                 videoId = video.id,
                 mediaIdentityId = resolveMediaIdentityId(video),
                 title = video.title,
                 path = video.path,
                 duration = video.duration,
-                lastPosition = position,
-                timestamp = System.currentTimeMillis(),
+                lastPosition = if (completed) 0L else position.coerceAtLeast(0L),
+                completed = completed,
+                timestamp = timestamp,
                 speed = speed,
                 aspectRatioKey = aspectRatioKey,
                 contentFrameKey = contentFrameKey,
@@ -412,13 +425,13 @@ class VideoRepository @Inject constructor(
                 audioTrackGroupIndex = audioTrackGroupIndex,
                 audioTrackIndex = audioTrackIndex,
                 audioMuted = audioMuted
-            )
+            ),
+            preserveProgress = preserveProgress
         )
     }
 
     suspend fun getHistory(videoId: Long): HistoryEntity? =
-        historyDao.getByVideoId(videoId) ?: mediaIdentityDao.getByCurrentVideoId(videoId)
-            ?.let { identity -> historyDao.getByMediaIdentityId(identity.identityId) }
+        historyDao.getResolvedByVideoId(videoId)
 
     suspend fun clearHistory() = historyDao.deleteAll()
 

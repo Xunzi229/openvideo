@@ -21,13 +21,13 @@ data class MediaSmartListItem(
     val dateAdded: Long,
     val lastPositionMs: Long? = null,
     val hasExternalSubtitle: Boolean = false,
-    val isHdr: Boolean = false
+    val isHdr: Boolean = false,
+    val completed: Boolean = false
 )
 
 object MediaSmartListPolicy {
     private const val DEFAULT_LIMIT = 20
     private const val DEFAULT_LARGE_FILE_THRESHOLD_BYTES = 1_073_741_824L
-    private const val COMPLETED_WINDOW_MS = 10_000L
 
     fun itemsFor(
         type: MediaSmartListType,
@@ -38,10 +38,10 @@ object MediaSmartListPolicy {
         val sorted = when (type) {
             MediaSmartListType.RECENTLY_ADDED -> items.sortedByDescending { it.dateAdded }
             MediaSmartListType.IN_PROGRESS -> items
-                .filter { it.isInProgress() }
+                .filter { it.watchState() == WatchState.IN_PROGRESS }
                 .sortedByDescending { it.lastPositionMs ?: 0L }
             MediaSmartListType.COMPLETED -> items
-                .filter { it.isCompleted() }
+                .filter { it.watchState() == WatchState.COMPLETED }
                 .sortedByDescending { it.dateAdded }
             MediaSmartListType.LARGE_FILES -> items
                 .filter { it.sizeBytes >= largeFileThresholdBytes }
@@ -59,15 +59,5 @@ object MediaSmartListPolicy {
         return sorted.take(limit.coerceAtLeast(0))
     }
 
-    private fun MediaSmartListItem.isInProgress(): Boolean {
-        val position = lastPositionMs?.takeIf { it > 0L } ?: return false
-        if (durationMs <= 0L) return false
-        return position < (durationMs - COMPLETED_WINDOW_MS).coerceAtLeast(0L)
-    }
-
-    private fun MediaSmartListItem.isCompleted(): Boolean {
-        val position = lastPositionMs?.takeIf { it > 0L } ?: return false
-        if (durationMs <= 0L) return true
-        return position >= (durationMs - COMPLETED_WINDOW_MS).coerceAtLeast(0L)
-    }
+    private fun MediaSmartListItem.watchState() = WatchProgress.state(lastPositionMs, durationMs, completed)
 }

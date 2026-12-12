@@ -48,12 +48,12 @@ class SeriesEpisodeWatchStatusPolicyTest {
     }
 
     @Test
-    fun positiveHistoryWithUnknownDurationMapsToCompleted() {
+    fun positiveHistoryWithUnknownDurationRemainsInProgress() {
         val status = SeriesEpisodeWatchStatusPolicy.status(
             historyLastPositionMs = 1_000L,
             durationMs = 0L
         )
 
-        assertEquals(SeriesEpisodeWatchState.COMPLETED, status.state)
+        assertEquals(SeriesEpisodeWatchState.IN_PROGRESS, status.state)
     }
 }

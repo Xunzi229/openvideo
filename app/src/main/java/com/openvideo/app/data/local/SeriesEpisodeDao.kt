@@ -66,16 +66,18 @@ interface SeriesEpisodeDao {
             media_identity.width AS videoWidth,
             media_identity.height AS videoHeight,
             media_identity.lastSeen / 1000 AS videoDateAdded,
-            (
-                SELECT play_history.lastPosition
-                FROM play_history
-                WHERE play_history.mediaIdentityId = media_identity.identityId
-                    OR play_history.videoId = media_identity.currentVideoId
-                ORDER BY play_history.timestamp DESC
-                LIMIT 1
-            ) AS historyLastPositionMs
+            history.lastPosition AS historyLastPositionMs,
+            COALESCE(history.completed, 0) AS historyCompleted
         FROM episodes
         INNER JOIN media_identity ON episodes.identityId = media_identity.identityId
+        LEFT JOIN play_history AS history ON history.videoId = (
+                SELECT play_history.videoId
+                FROM play_history
+                WHERE play_history.mediaIdentityId = media_identity.identityId
+                    OR (play_history.mediaIdentityId IS NULL AND play_history.videoId = media_identity.currentVideoId)
+                ORDER BY play_history.timestamp DESC, play_history.videoId DESC
+                LIMIT 1
+            )
         WHERE episodes.seriesId = :seriesId
         ORDER BY episodes.season IS NULL, episodes.season, episodes.episodeStart
         """

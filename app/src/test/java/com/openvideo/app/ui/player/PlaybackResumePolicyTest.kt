@@ -5,6 +5,18 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class PlaybackResumePolicyTest {
+    @Test
+    fun onlyColdSessionsWithProgressEnabledReadSavedPosition() {
+        assertEquals(true, PlaybackResumePolicy.shouldRestore(rememberProgress = true, warmResume = false))
+        assertEquals(false, PlaybackResumePolicy.shouldRestore(rememberProgress = true, warmResume = true))
+        assertEquals(false, PlaybackResumePolicy.shouldRestore(rememberProgress = false, warmResume = false))
+    }
+
+    @Test
+    fun shortClipsCanResumeBeforeTheirFinalTenPercent() {
+        assertEquals(4_000L, PlaybackResumePolicy.restoreTarget(4_000, 8_000))
+        assertNull(PlaybackResumePolicy.restoreTarget(7_200, 8_000))
+    }
 
     @Test
     fun restoresSavedPositionBeforeTheEndingWindow() {

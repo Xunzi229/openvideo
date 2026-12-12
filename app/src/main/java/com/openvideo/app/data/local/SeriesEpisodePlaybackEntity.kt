@@ -18,5 +18,6 @@ data class SeriesEpisodePlaybackEntity(
     val videoWidth: Int,
     val videoHeight: Int,
     val videoDateAdded: Long,
-    val historyLastPositionMs: Long?
+    val historyLastPositionMs: Long?,
+    val historyCompleted: Boolean = false
 )

@@ -57,9 +57,8 @@ class VideoRepositoryMediaIdentitySourceTest {
     fun repositoryFallsBackToMediaIdentityWhenLoadingHistoryByVideoId() {
         val source = repositorySource()
 
-        assertTrue(source.contains("historyDao.getByVideoId(videoId) ?:"))
-        assertTrue(source.contains("mediaIdentityDao.getByCurrentVideoId(videoId)"))
-        assertTrue(source.contains("historyDao.getByMediaIdentityId(identity.identityId)"))
+        assertTrue(source.contains("historyDao.getResolvedByVideoId(videoId)"))
+        assertTrue(source.contains("historyDao.getAllWithIdentityFallback()"))
     }
 
     @Test

@@ -21,7 +21,7 @@ class MediaIdentityReferenceSchemaSourceTest {
         assertTrue(favoriteSource.contains("""Index(value = ["mediaIdentityId"])"""))
         assertTrue(playlistVideoSource.contains("val mediaIdentityId: Long? = null"))
         assertTrue(playlistVideoSource.contains("""Index(value = ["mediaIdentityId"])"""))
-        assertTrue(databaseSource.contains("version = 10"))
+        assertTrue(databaseSource.contains("version = 11"))
     }
 
     @Test

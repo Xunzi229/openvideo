@@ -54,7 +54,7 @@ class MediaIdentityDatabaseSourceTest {
 
         assertTrue(databaseSource.contains("MediaIdentityEntity::class"))
         assertTrue(databaseSource.contains("MediaPathHistoryEntity::class"))
-        assertTrue(databaseSource.contains("version = 10"))
+        assertTrue(databaseSource.contains("version = 11"))
         assertTrue(databaseSource.contains("abstract fun mediaIdentityDao(): MediaIdentityDao"))
     }
 

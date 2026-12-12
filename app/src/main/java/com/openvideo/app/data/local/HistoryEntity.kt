@@ -1,5 +1,6 @@
 package com.openvideo.app.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -23,5 +24,6 @@ data class HistoryEntity(
     val subtitlesEnabled: Boolean = true,
     val audioTrackGroupIndex: Int = -1,
     val audioTrackIndex: Int = -1,
-    val audioMuted: Boolean = false
+    val audioMuted: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val completed: Boolean = false
 )
