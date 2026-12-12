@@ -25,7 +25,7 @@ class HomeRecentSourceTest {
         val source = String(Files.readAllBytes(homeViewModelSource()))
         val methodBody = source
             .substringAfter("private fun filteredRecentVideos(")
-            .substringBefore("}.stateIn")
+            .substringBefore(".stateIn")
 
         assertFalse(methodBody.contains("_sortField"))
         assertFalse(methodBody.contains("_sortAsc"))
@@ -33,7 +33,8 @@ class HomeRecentSourceTest {
         assertFalse(methodBody.contains("SortField.SIZE"))
         assertFalse(methodBody.contains("SortField.DURATION"))
         assertFalse(methodBody.contains("SortField.DATE"))
-        assertTrue(methodBody.contains("applyLibraryFilters(list, query, filters)"))
+        assertTrue(methodBody.contains("LibraryQuery(list, query, filters)"))
+        assertTrue(methodBody.contains(".libraryResults()"))
     }
 
     private fun homeViewModelSource(): Path {

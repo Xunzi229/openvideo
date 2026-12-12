@@ -12,12 +12,13 @@ class HomeHistoryCleanupSourceTest {
     fun repositoryDelegatesStaleHistoryRemovalToCleanupPolicy() {
         val source = String(Files.readAllBytes(repositorySource()))
 
-        assertTrue(source.contains("if (outcome.hasFullAccess) pruneStaleHistory(outcome.videos)"))
+        assertTrue(source.contains("if (hasFullAccess && (previous == null || previous.keys.any { it !in current }))"))
+        assertTrue(source.contains("pruneStaleHistory(videos)"))
         assertTrue(source.contains("activeHistoryIdentityIds("))
         assertTrue(source.contains("mediaIdentityDao.getByIdentityIds"))
         assertTrue(source.contains("activeMediaIdentityIds = activeMediaIdentityIds"))
         assertTrue(source.contains("HistoryCleanupPolicy.videoIdsToRemove"))
-        assertTrue(source.contains("historyDao.delete(it)"))
+        assertTrue(source.contains("historyDao.deleteByVideoIds(it)"))
     }
 
     private fun repositorySource(): Path =

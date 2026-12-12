@@ -113,6 +113,12 @@ class MediaIdentityDaoTest {
         override suspend fun getByIdentityIds(identityIds: List<Long>) = identityIds.mapNotNull(rows::get)
         override suspend fun insertIdentity(identity: MediaIdentityEntity): Long = error("Strict insert must not be used by upsert")
         override suspend fun upsertPathHistory(pathHistory: MediaPathHistoryEntity): Unit = error("Not used by identity upsert")
+        override suspend fun upsertPathHistories(paths: List<MediaPathHistoryEntity>): Unit = error("Not used by identity upsert")
+        override suspend fun insertNewIdentities(identities: List<MediaIdentityEntity>) = identities.map { insertIdentityIgnoringConflicts(it) }
+        override suspend fun scanCandidates(videoIds: List<Long>, paths: List<String>) =
+            rows.values.filter { it.currentVideoId in videoIds || it.normalizedPathKey in paths }
+        override suspend fun identitySizes(sizes: List<Long>) =
+            rows.values.filter { it.sizeBytes in sizes }.map { IdentitySize(it.currentVideoId, it.sizeBytes) }
         override suspend fun findFingerprintCandidates(sizeBytes: Long, durationMs: Long, width: Int, height: Int): List<MediaIdentityEntity> = error("Not used by identity upsert")
         override suspend fun getPathHistory(identityId: Long): List<MediaPathHistoryEntity> = error("Not used by identity upsert")
     }

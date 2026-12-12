@@ -5,6 +5,12 @@ import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -27,6 +33,11 @@ class PrivacyManager @Inject constructor(
         )
     }
 
+    private val hiddenFolderChanges = MutableStateFlow(0L)
+    val hiddenFolders = hiddenFolderChanges.map { getHiddenFolders() }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.IO)
+
     fun getHiddenFolders(): List<String> {
         val set = prefs.getStringSet(KEY_HIDDEN_FOLDERS, emptySet()) ?: emptySet()
         return set.map(PrivacyPathPolicy::canonical).filter(String::isNotBlank).distinct().sorted()
@@ -36,12 +47,14 @@ class PrivacyManager @Inject constructor(
         val current = getHiddenFolders().toMutableSet()
         PrivacyPathPolicy.canonical(path).takeIf(String::isNotBlank)?.let(current::add)
         prefs.edit().putStringSet(KEY_HIDDEN_FOLDERS, current).apply()
+        hiddenFolderChanges.update { it + 1 }
     }
 
     fun removeHiddenFolder(path: String) {
         val current = getHiddenFolders().toMutableSet()
         current.remove(PrivacyPathPolicy.canonical(path))
         prefs.edit().putStringSet(KEY_HIDDEN_FOLDERS, current).apply()
+        hiddenFolderChanges.update { it + 1 }
     }
 
     fun isPathHidden(path: String): Boolean {

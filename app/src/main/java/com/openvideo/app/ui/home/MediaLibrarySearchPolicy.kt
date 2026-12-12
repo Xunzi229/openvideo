@@ -14,9 +14,8 @@ object MediaLibrarySearchPolicy {
         if (trimmed.isEmpty()) return true
         return title.contains(trimmed, ignoreCase = true) ||
             path.contains(trimmed, ignoreCase = true) ||
-            fileName(path).contains(trimmed, ignoreCase = true) ||
-            VideoFolderGrouper.folderName(VideoFolderGrouper.folderKey(path))
-                .contains(trimmed, ignoreCase = true)
+            (VideoFolderGrouper.UNKNOWN_FOLDER_NAME.contains(trimmed, ignoreCase = true) &&
+                VideoFolderGrouper.folderName(VideoFolderGrouper.folderKey(path)) == VideoFolderGrouper.UNKNOWN_FOLDER_NAME)
     }
 
     fun matchesQuery(video: VideoItem, query: String): Boolean =
@@ -75,9 +74,6 @@ object MediaLibrarySearchPolicy {
 
     fun fileExtension(path: String): String =
         path.substringAfterLast('.', "").lowercase()
-
-    private fun fileName(path: String): String =
-        path.substringAfterLast('/').substringAfterLast('\\')
 
     private fun matchesDuration(durationMs: Long, filter: DurationFilter): Boolean = when (filter) {
         DurationFilter.ANY -> true

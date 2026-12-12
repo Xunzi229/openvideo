@@ -52,6 +52,9 @@ interface HistoryDao {
     @Query("DELETE FROM play_history WHERE videoId = :videoId")
     suspend fun delete(videoId: Long)
 
+    @Query("DELETE FROM play_history WHERE videoId IN (:ids)")
+    suspend fun deleteByVideoIds(ids: List<Long>)
+
     @Query("SELECT * FROM play_history WHERE videoId = :videoId LIMIT 1")
     suspend fun getByVideoId(videoId: Long): HistoryEntity?
 

@@ -7,6 +7,8 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
 
+data class IdentitySize(val currentVideoId: Long, val sizeBytes: Long)
+
 @Dao
 interface MediaIdentityDao {
 
@@ -49,11 +51,26 @@ interface MediaIdentityDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIdentityIgnoringConflicts(identity: MediaIdentityEntity): Long
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertNewIdentities(identities: List<MediaIdentityEntity>): List<Long>
+
+    @Query("""
+        SELECT * FROM media_identity WHERE currentVideoId IN (:videoIds)
+            OR normalizedPathKey IN (:paths)
+    """)
+    suspend fun scanCandidates(videoIds: List<Long>, paths: List<String>): List<MediaIdentityEntity>
+
+    @Query("SELECT currentVideoId, sizeBytes FROM media_identity WHERE sizeBytes IN (:sizes)")
+    suspend fun identitySizes(sizes: List<Long>): List<IdentitySize>
+
     @Update
     suspend fun updateIdentity(identity: MediaIdentityEntity)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertPathHistory(pathHistory: MediaPathHistoryEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPathHistories(paths: List<MediaPathHistoryEntity>)
 
     @Query("SELECT * FROM media_identity WHERE identityId = :identityId LIMIT 1")
     suspend fun getByIdentityId(identityId: Long): MediaIdentityEntity?

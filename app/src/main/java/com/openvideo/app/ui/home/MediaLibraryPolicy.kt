@@ -22,7 +22,7 @@ object MediaLibraryPolicy {
         hiddenFolders: List<String>,
         folderKey: String? = null
     ): List<VideoItem> =
-        videos.filter { video ->
+        if (hiddenFolders.isEmpty() && folderKey == null) videos else videos.filter { video ->
             !isHiddenPath(video.libraryPath, hiddenFolders) &&
                 (folderKey == null || VideoFolderGrouper.folderKey(video.libraryPath) == folderKey)
         }

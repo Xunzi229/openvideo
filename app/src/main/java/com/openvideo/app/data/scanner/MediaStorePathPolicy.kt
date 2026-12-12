@@ -1,6 +1,7 @@
 package com.openvideo.app.data.scanner
 
 object MediaStorePathPolicy {
+    private val repeatedSeparators = Regex("/{2,}")
 
     fun playbackSource(
         sdkInt: Int,
@@ -25,5 +26,5 @@ object MediaStorePathPolicy {
     }
 
     private fun normalize(path: String): String =
-        path.replace('\\', '/').replace(Regex("/+"), "/")
+        path.replace('\\', '/').let { if ("//" in it) it.replace(repeatedSeparators, "/") else it }
 }

@@ -22,7 +22,9 @@ class VideoRepositoryMediaIdentitySourceTest {
         assertTrue(source.contains("mediaIdentityDao.getByNormalizedPathKey(fingerprint.normalizedPathKey)"))
         assertTrue(source.contains("mediaIdentityDao.findFingerprintCandidates"))
         assertTrue(source.contains("mediaIdentityDao.upsertIdentity"))
-        assertTrue(source.contains("mediaIdentityDao.upsertPathHistory"))
+        assertTrue(source.contains("database.withTransaction { syncBatch("))
+        assertTrue(source.contains("mediaIdentityDao.insertNewIdentities"))
+        assertTrue(source.contains("mediaIdentityDao.upsertPathHistories(paths)"))
         assertTrue(source.contains("dateModified * MILLIS_PER_SECOND"))
         assertTrue(source.contains("pathOrUri = video.libraryPath"))
     }
@@ -34,8 +36,8 @@ class VideoRepositoryMediaIdentitySourceTest {
             .substringAfter("private suspend fun syncMediaIdentities")
             .substringBefore("private suspend fun resolveMediaIdentity")
 
-        assertTrue(syncBlock.contains("MediaIdentityMatchDecision.Conflict -> null"))
-        assertTrue(syncBlock.contains("MediaIdentityMatchDecision.NoMatch -> MediaIdentityEntity("))
+        assertTrue(syncBlock.contains("MediaIdentityMatchDecision.Conflict -> return null"))
+        assertTrue(syncBlock.contains("MediaIdentityMatchDecision.NoMatch -> entry.identity(now)"))
         assertTrue(syncBlock.contains("MediaPathHistoryEntity("))
         assertTrue(!syncBlock.contains("historyDao.upsert"))
         assertTrue(!syncBlock.contains("favoriteDao.insert"))

@@ -13,6 +13,8 @@ data class MediaFingerprint(
 )
 
 object MediaFingerprintPolicy {
+    private val titleSeparators = Regex("""[._-]+""")
+    private val whitespace = Regex("""\s+""")
 
     fun fromFields(
         title: String,
@@ -50,8 +52,8 @@ object MediaFingerprintPolicy {
 
     private fun normalizeTitle(title: String): String =
         title
-            .replace(Regex("""[._-]+"""), " ")
-            .replace(Regex("""\s+"""), " ")
+            .replace(titleSeparators, " ")
+            .replace(whitespace, " ")
             .trim()
             .lowercase(Locale.ROOT)
 }

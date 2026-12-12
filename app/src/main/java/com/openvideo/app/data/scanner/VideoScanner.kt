@@ -18,6 +18,7 @@ import androidx.core.content.ContextCompat
 import com.openvideo.app.data.model.VideoItem
 import com.openvideo.app.ui.home.MediaLibraryPermissionPolicy
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ProducerScope
@@ -51,6 +52,14 @@ class VideoScanner @Inject constructor(
 
     fun requestRefresh() {
         refreshRequests.trySend(Unit)
+    }
+
+    internal fun needsAccessRefresh(last: VideoScanOutcome?): Boolean = when (last) {
+        null -> false
+        VideoScanOutcome.PermissionDenied -> hasVideoReadPermission()
+        is VideoScanOutcome.Error -> true
+        is VideoScanOutcome.Progress -> !hasFullVideoReadAccess()
+        is VideoScanOutcome.Success -> !last.hasFullAccess || !hasFullVideoReadAccess()
     }
 
     fun scanVideos(): Flow<VideoScanOutcome> = callbackFlow {
@@ -92,7 +101,17 @@ class VideoScanner @Inject constructor(
             val videos = refreshVideos { count ->
                 channel.send(VideoScanOutcome.Progress(count))
             }
-            channel.send(VideoScanOutcome.Success(videos, hadFullAccess && hasFullVideoReadAccess()))
+            if (!hasVideoReadPermission()) {
+                clearVideoCache()
+                channel.send(VideoScanOutcome.PermissionDenied)
+            } else if (hadFullAccess != hasFullVideoReadAccess()) {
+                clearVideoCache()
+                requestRefresh()
+            } else {
+                channel.send(VideoScanOutcome.Success(videos, hadFullAccess))
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: SecurityException) {
             clearVideoCache()
             channel.send(VideoScanOutcome.PermissionDenied)
@@ -123,20 +142,19 @@ class VideoScanner @Inject constructor(
             null
         }
         if (!MediaStoreRefreshPolicy.shouldUseIncrementalRefresh(cachedCount)) {
-            return queryVideos(onProgress = onProgress).also { videos ->
+            return queryVideos(onProgress = reportProgress).also { videos ->
                 replaceVideoCache(videos)
             }
         }
         val currentIndex = queryVideoIndex()
-        val previousIndex = readVideoCache().mapValues { (_, video) -> MediaStoreIndexEntry.fromVideo(video) }
-        val diff = MediaStoreDiffPolicy.diff(previousIndex, currentIndex)
+        val diff = MediaStoreDiffPolicy.diff(readVideoCache(), currentIndex) { video, entry -> entry.matches(video) }
         if (MediaStoreRefreshPolicy.shouldFallbackToFullScan(cachedCount, diff)) {
             return queryVideos(onProgress = reportProgress).also { videos ->
                 replaceVideoCache(videos)
             }
         }
         if (diff.mutationCount == 0) {
-            return readVideoCache().values.sortedByDescending { it.dateAdded }
+            return readVideoCache().values.toList()
         }
         val idsToFetch = diff.addedIds + diff.changedIds
         val fetched = if (idsToFetch.isEmpty()) {
@@ -312,7 +330,6 @@ class VideoScanner @Inject constructor(
         val dateModified = cursor.longOrDefault(modifiedCol, dateAdded)
 
         val contentUri = ContentUris.withAppendedId(collection, id)
-        val thumbnailUri = ContentUris.withAppendedId(collection, id)
         val path = MediaStorePathPolicy.playbackSource(
             sdkInt = Build.VERSION.SDK_INT,
             dataPath = pathValue,
@@ -329,7 +346,7 @@ class VideoScanner @Inject constructor(
             width = width,
             height = height,
             dateAdded = dateAdded,
-            thumbnailUri = thumbnailUri,
+            thumbnailUri = contentUri,
             libraryPath = libraryPath,
             dateModified = dateModified,
             orientationDegrees = orientation

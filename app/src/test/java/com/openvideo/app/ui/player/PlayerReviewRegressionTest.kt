@@ -59,8 +59,7 @@ class PlayerReviewRegressionTest {
         prefs = PlayerPrefs(context)
         parameters = TrackSelectionParameters.Builder(context).build()
         db = Room.inMemoryDatabaseBuilder(context, VideoDatabase::class.java).allowMainThreadQueries().build()
-        val repo = VideoRepository(VideoScanner(context), db.historyDao(), db.favoriteDao(), db.playlistDao(),
-            db.mediaIdentityDao(), db.mediaSourceDao(), db.seriesEpisodeDao(), db.networkRecentItemDao(), WebDavCredentialStore(context))
+        val repo = VideoRepository(VideoScanner(context), db, WebDavCredentialStore(context))
         val player = Proxy.newProxyInstance(ExoPlayer::class.java.classLoader, arrayOf(ExoPlayer::class.java)) { _, method, args ->
             when (method.name) {
                 "getCurrentMediaItem" -> MediaItem.fromUri(uri)

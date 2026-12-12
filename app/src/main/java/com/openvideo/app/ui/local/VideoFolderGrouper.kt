@@ -24,12 +24,12 @@ object VideoFolderGrouper {
 
     fun groupPaths(paths: List<String>): List<VideoFolderSummary> {
         return paths
-            .groupBy { folderKey(it) }
-            .map { (key, items) ->
+            .groupingBy { folderKey(it) }.eachCount()
+            .map { (key, count) ->
                 VideoFolderSummary(
                     key = key,
                     name = folderName(key),
-                    videoCount = items.size
+                    videoCount = count
                 )
             }
             .sortedBy { it.name.lowercase() }

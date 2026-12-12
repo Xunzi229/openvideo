@@ -149,14 +149,88 @@ class VideoScannerCompatibilityTest {
     }
 
     @Test
+    @Config(sdk = [29])
+    fun repeatedScansSkipUnchangedDatabaseRowsAcrossBatchesAndKeepMovedIdentities() = runBlocking {
+        val statements = Collections.synchronizedList(mutableListOf<String>())
+        val database = Room.inMemoryDatabaseBuilder(app, VideoDatabase::class.java)
+            .allowMainThreadQueries()
+            .setQueryCallback({ sql, _ -> statements.add(sql.lowercase()) }, java.util.concurrent.Executor { it.run() })
+            .build()
+        val repo = VideoRepository(scanner, database, WebDavCredentialStore(app))
+        val identities = database.mediaIdentityDao()
+        provider.rows = (1L..450L).map { id ->
+            if (id <= 2) VideoRow(id) else VideoRow(id, displayName = "Show.S01E$id.mp4")
+        }
+        var stage = 0
+        var movedIdentity = 0L
+        try {
+            withTimeout(30_000) {
+                repo.scanLocalVideos().first { result ->
+                    if (result is VideoScanOutcome.Error) error(result.message)
+                    if (result !is VideoScanOutcome.Success) return@first false
+                    assertFalse(scanner.needsAccessRefresh(result))
+                    val sql = statements.toList()
+                    when (stage++) {
+                        0 -> {
+                            assertEquals(450, result.videos.size)
+                            assertEquals(3, sql.count { "from media_identity where currentvideoid in" in it })
+                            assertEquals(1, sql.count { "from media_identity where sizebytes in" in it })
+                            assertEquals(450, sql.count { "insert" in it && "media_path_history" in it })
+                            assertEquals(3, sql.count { "from episodes where identityid in" in it })
+                            val series = repo.getAllSeries().first().single()
+                            assertEquals((3..450).toList(), repo.getEpisodesForSeries(series.seriesId).first().map { it.episodeStart })
+                            movedIdentity = requireNotNull(identities.getByCurrentVideoId(1)).identityId
+                            assertTrue(identities.getByCurrentVideoId(450) != null)
+                        }
+                        1 -> {
+                            assertTrue(sql.none { "media_identity" in it || "media_path_history" in it || "history" in it })
+                            provider.rows = provider.rows.map { if (it.id == 250L) it.copy(duration = 7000) else it }
+                        }
+                        2 -> {
+                            assertEquals(1, sql.count { "insert" in it && "media_path_history" in it })
+                            assertEquals(7000L, identities.getByCurrentVideoId(250)?.durationMs)
+                            provider.rows = provider.rows.drop(1) + VideoRow(451)
+                        }
+                        3 -> {
+                            assertEquals(movedIdentity, identities.getByCurrentVideoId(451)?.identityId)
+                            assertEquals(2, identities.getPathHistory(movedIdentity).size)
+                            database.historyDao().upsert(HistoryEntity(videoId = 250, title = "Deleted",
+                                path = "content://media/external/video/media/250", lastPosition = 50, duration = 7000, timestamp = 1))
+                            provider.rows = provider.rows.filterNot { it.id == 250L }
+                        }
+                        else -> {
+                            assertEquals(449, result.videos.size)
+                            assertEquals(null, database.historyDao().getByVideoId(250))
+                            return@first true
+                        }
+                    }
+                    statements.clear()
+                    repeat(5) { repo.refreshLocalVideos() }
+                    false
+                }
+            }
+            assertEquals(5, stage)
+            statements.clear()
+            val restarted = VideoRepository(VideoScanner(app), database, WebDavCredentialStore(app))
+            val coldScan = withTimeout(15_000) {
+                restarted.scanLocalVideos().first { it !is VideoScanOutcome.Progress }
+            }
+            assertEquals(449, (coldScan as VideoScanOutcome.Success).videos.size)
+            val tables = listOf("media_identity", "media_path_history", "series", "episodes")
+            val writes = statements.toList().filter { sql ->
+                tables.any { it in sql } && listOf("insert", "update", "delete").any { sql.trimStart().startsWith(it) }
+            }
+            assertTrue(writes.take(3).toString(), writes.isEmpty())
+        } finally { database.close() }
+    }
+
+    @Test
     @Config(sdk = [34])
     fun permissionGrantRefreshesAnActiveScanAndPreservesIndependentCopies() = runBlocking {
         val permissions = MediaLibraryPermissionPolicy.requiredPermissions()
         shadowOf(app).denyPermissions(*permissions)
         val database = Room.inMemoryDatabaseBuilder(app, VideoDatabase::class.java).allowMainThreadQueries().build()
-        val repo = VideoRepository(scanner, database.historyDao(), database.favoriteDao(), database.playlistDao(),
-            database.mediaIdentityDao(), database.mediaSourceDao(), database.seriesEpisodeDao(),
-            database.networkRecentItemDao(), WebDavCredentialStore(app))
+        val repo = VideoRepository(scanner, database, WebDavCredentialStore(app))
         val history = HistoryEntity(videoId = 99, title = "Unselected", path = "content://media/external/video/media/99",
             lastPosition = 500, duration = 1000, timestamp = 1)
         database.historyDao().upsert(history)
@@ -167,20 +241,25 @@ class VideoScannerCompatibilityTest {
                 repo.scanLocalVideos().first { result ->
                     when (result) {
                         VideoScanOutcome.PermissionDenied -> {
+                            assertFalse(scanner.needsAccessRefresh(result))
                             shadowOf(app).grantPermissions(android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
-                            repo.refreshLocalVideos()
+                            repo.refreshLocalAccessIfNeeded()
                             false
                         }
                         is VideoScanOutcome.Success -> {
                             if (++successes == 1) {
                                 assertFalse(result.hasFullAccess)
+                                assertTrue(scanner.needsAccessRefresh(result))
                                 assertEquals(history, database.historyDao().getByVideoId(99))
                                 provider.rows = listOf(VideoRow(1), VideoRow(2))
                                 shadowOf(app).grantPermissions(android.Manifest.permission.READ_MEDIA_VIDEO)
-                                repo.refreshLocalVideos()
+                                repo.refreshLocalAccessIfNeeded()
                                 false
                             } else {
                                 assertTrue(result.hasFullAccess)
+                                assertFalse(scanner.needsAccessRefresh(result))
+                                shadowOf(app).denyPermissions(*permissions)
+                                assertTrue(scanner.needsAccessRefresh(result))
                                 true
                             }
                         }
@@ -241,9 +320,9 @@ private data class VideoRow(
     val id: Long,
     val duration: Long = 1_000,
     val size: Long = 4_096,
-    val orientation: Int = 90
+    val orientation: Int = 90,
+    val displayName: String = "video-$id.mp4"
 ) {
-    val displayName: String get() = "video-$id.mp4"
     val dataPath: String get() = "/storage/emulated/0/Movies/ScannerRegression/$displayName"
     val dateAdded: Long get() = 10_000 + id
     val dateModified: Long get() = 20_000 + id

@@ -107,7 +107,7 @@ class LocalFolderFragment : Fragment() {
         }
 
         observeFolders()
-        checkPermissionAndLoad()
+        if (!hasVideoReadPermission()) permissionLauncher.launch(MediaLibraryPermissionPolicy.requiredPermissions())
     }
 
     private fun observeFolders() {
@@ -228,7 +228,7 @@ class LocalFolderFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
-        checkPermissionAndLoad()
+        viewModel.refreshAccessIfNeeded()
     }
 
     private fun openFolder(folder: VideoFolder) {

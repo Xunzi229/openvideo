@@ -101,7 +101,11 @@ class FolderVideosFragment : Fragment() {
         recyclerView.adapter = adapter
 
         observeVideos()
-        viewModel.loadVideos()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        viewModel.refreshAccessIfNeeded()
     }
 
     private fun observeVideos() {

@@ -40,6 +40,12 @@ interface SeriesEpisodeDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertEpisode(episode: EpisodeEntity): Long
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertEpisodes(episodes: List<EpisodeEntity>)
+
+    @Query("SELECT * FROM episodes WHERE identityId IN (:identityIds)")
+    suspend fun getEpisodesByIdentityIds(identityIds: List<Long>): List<EpisodeEntity>
+
     @Query("SELECT * FROM series ORDER BY updatedAt DESC")
     fun getAllSeries(): Flow<List<SeriesEntity>>
 

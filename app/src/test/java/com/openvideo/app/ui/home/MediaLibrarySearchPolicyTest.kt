@@ -16,6 +16,13 @@ class MediaLibrarySearchPolicyTest {
     }
 
     @Test
+    fun matchesFileNamesAndTheUnknownFolderLabelWithoutMatchingUnrelatedFolders() {
+        assertTrue(MediaLibrarySearchPolicy.matchesQuery("clip", "D:\\Videos\\Example.mp4", "example"))
+        assertTrue(MediaLibrarySearchPolicy.matchesQuery("clip", "content://media/42", "未知目录"))
+        assertFalse(MediaLibrarySearchPolicy.matchesQuery("clip", "/Movies/clip.mp4", "未知目录"))
+    }
+
+    @Test
     fun matchesDurationFormatAndDateFilters() {
         val now = 1_700_000_000L
         val filters = MediaLibraryAdvancedFilters(

@@ -15,13 +15,20 @@ object MediaStoreDiffPolicy {
     fun diff(
         previous: Map<Long, MediaStoreIndexEntry>,
         current: Map<Long, MediaStoreIndexEntry>
+    ): MediaStoreDiff = diff(previous, current) { before, after -> before == after }
+
+    internal inline fun <Previous : Any> diff(
+        previous: Map<Long, Previous>,
+        current: Map<Long, MediaStoreIndexEntry>,
+        matches: (Previous, MediaStoreIndexEntry) -> Boolean
     ): MediaStoreDiff {
-        val previousIds = previous.keys
-        val currentIds = current.keys
-        val removedIds = previousIds - currentIds
-        val addedIds = currentIds - previousIds
-        val changedIds = currentIds.intersect(previousIds).filterTo(mutableSetOf()) { id ->
-            previous.getValue(id) != current.getValue(id)
+        val removedIds = previous.keys.filterTo(mutableSetOf()) { it !in current }
+        val addedIds = mutableSetOf<Long>()
+        val changedIds = mutableSetOf<Long>()
+        current.forEach { (id, entry) ->
+            val before = previous[id]
+            if (before == null) addedIds.add(id)
+            else if (!matches(before, entry)) changedIds.add(id)
         }
         return MediaStoreDiff(
             removedIds = removedIds,

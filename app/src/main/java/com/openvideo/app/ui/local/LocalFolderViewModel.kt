@@ -11,6 +11,9 @@ import com.openvideo.app.ui.home.MediaLibraryPolicy
 import com.openvideo.app.ui.home.MediaLibraryScanProgress
 import com.openvideo.app.ui.privacy.PrivacyManager
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
@@ -41,7 +44,7 @@ class LocalFolderViewModel @Inject constructor(
 
     val folders: StateFlow<List<VideoFolder>> = combine(_folders, _pinnedFolderKeys) { folders, pinnedKeys ->
         VideoFolderFilterPolicy.displayFolderList(folders, pinnedKeys)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val videos: StateFlow<List<VideoItem>> = _videos
     val isLoading: StateFlow<Boolean> = _isLoading
     val emptyState: StateFlow<MediaLibraryEmptyState> = combine(
@@ -76,7 +79,7 @@ class LocalFolderViewModel @Inject constructor(
             video = selectedVideo,
             positionMs = selectedHistory?.lastPosition ?: 0L
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     val continuePlaybackVideo: StateFlow<VideoItem?> = continuePlaybackCandidate
         .map { it?.video }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
@@ -84,7 +87,9 @@ class LocalFolderViewModel @Inject constructor(
         .map { it?.positionMs ?: 0L }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
 
-    private var loadJob: kotlinx.coroutines.Job? = null
+    init {
+        observeVideos()
+    }
 
     fun togglePinnedFolder(folderKey: String) {
         val updated = VideoFolderFilterPolicy.togglePinned(_pinnedFolderKeys.value, folderKey)
@@ -96,9 +101,14 @@ class LocalFolderViewModel @Inject constructor(
         _isLoading.value = true
         _scanProgress.value = null
         repository.refreshLocalVideos()
-        if (loadJob?.isActive == true) return
-        loadJob = viewModelScope.launch {
-            repository.scanLocalVideos().collect { outcome ->
+    }
+
+    fun refreshAccessIfNeeded() = repository.refreshLocalAccessIfNeeded()
+
+    private fun observeVideos() {
+        _isLoading.value = true
+        viewModelScope.launch {
+            combine(repository.scanLocalVideos(), privacyManager.hiddenFolders, ::Pair).collect { (outcome, hiddenFolders) ->
                 when (outcome) {
                     is VideoScanOutcome.Progress -> {
                         _scanProgress.value = MediaLibraryScanProgress(outcome.scannedCount)
@@ -123,10 +133,11 @@ class LocalFolderViewModel @Inject constructor(
                         _permissionDenied.value = false
                         _scanError.value = false
                         val videos = outcome.videos
-                        val hiddenFolders = privacyManager.getHiddenFolders()
-                        val visibleVideos = MediaLibraryPolicy.visibleVideos(videos, hiddenFolders)
+                        val (visibleVideos, groupedFolders) = withContext(Dispatchers.Default) {
+                            val visible = MediaLibraryPolicy.visibleVideos(videos, hiddenFolders)
+                            visible to VideoFolderGrouper.groupVideos(visible)
+                        }
                         _videos.value = visibleVideos
-                        val groupedFolders = VideoFolderGrouper.groupVideos(visibleVideos)
                         val availableFolderKeys = groupedFolders.map { it.key }.toSet()
                         val prunedPinned = VideoFolderFilterPolicy.prunePinnedKeys(
                             pinnedKeys = _pinnedFolderKeys.value,

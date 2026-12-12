@@ -218,7 +218,7 @@ class HomeFragment : Fragment() {
         })
 
         observeVideos()
-        checkPermissionAndLoad()
+        if (!hasVideoReadPermission()) permissionLauncher.launch(videoReadPermissions())
     }
 
     private fun initialCategory(): HomeCategory {
@@ -566,7 +566,7 @@ class HomeFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
-        checkPermissionAndLoad()
+        viewModel.refreshAccessIfNeeded()
     }
 
     private fun openPlayer(video: VideoItem) {

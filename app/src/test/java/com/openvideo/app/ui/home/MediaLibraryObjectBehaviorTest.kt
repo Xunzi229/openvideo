@@ -8,6 +8,12 @@ import com.openvideo.app.data.model.VideoItem
 import com.openvideo.app.ui.local.VideoFolderGrouper
 import com.openvideo.app.ui.player.PlayerEpisodeOrderingPolicy
 import com.openvideo.app.ui.playlist.PlaylistInsertion
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -29,6 +35,55 @@ class MediaLibraryObjectBehaviorTest {
         assertEquals(listOf(first), MediaLibraryPolicy.visibleVideos(videos, listOf("/Hidden"), "/Movies"))
         assertFalse(MediaLibraryPolicy.shouldExposeStoredFallback(" ", emptyList()) { fail("blank path reached filesystem"); true })
         assertFalse(MediaLibraryPolicy.shouldExposeStoredFallback("/missing", emptyList()) { false })
+    }
+
+    @Test fun libraryQueriesCoalesceTypingAndClearWithoutWaitingForAnotherInput() = runBlocking {
+        val queries = flowOf("a", "ab", "  abc ", "abc").librarySearchQueries().toList()
+        assertEquals(listOf("abc"), queries)
+        val cleared = flowOf("not finished", "   ", "next").librarySearchQueries().toList()
+        assertEquals(listOf("", "next"), cleared)
+    }
+
+    @Test fun latestLibraryQueryCancelsAnInProgressBackgroundFilter() = runBlocking {
+        val caller = Thread.currentThread()
+        val started = CompletableDeferred<Unit>()
+        val release = java.util.concurrent.CountDownLatch(1)
+        val item = video(1)
+        var reads = 0
+        val large = object : AbstractList<VideoItem>() {
+            override val size = 10_000
+            override fun get(index: Int): VideoItem {
+                check(Thread.currentThread() !== caller)
+                if (index == 0) {
+                    started.complete(Unit)
+                    check(release.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                }
+                reads++
+                return item
+            }
+        }
+        val filters = MediaLibraryAdvancedFilters()
+        val latest = listOf(video(2))
+        val results = withTimeout(10_000) {
+            flow {
+                emit(LibraryQuery(large, "Episode", filters))
+                started.await()
+                release.countDown()
+                emit(LibraryQuery(latest, "", filters))
+            }.libraryResults().toList()
+        }
+        assertEquals(listOf(latest), results)
+        assertTrue(reads < large.size)
+    }
+
+    @Test fun librarySortIsStableAndRecentResultsKeepTheirOriginalOrder() = runBlocking {
+        val videos = listOf(video(3).copy(title = "beta"), video(2).copy(title = "Alpha"), video(1).copy(title = "alpha"))
+        val request = LibraryQuery(videos, "", MediaLibraryAdvancedFilters())
+        assertSame(videos, request.applyLibraryFilters())
+        assertSame(videos, request.copy(field = SortField.DATE).applyLibraryFilters())
+        assertEquals(videos.reversed(), request.copy(field = SortField.DATE, ascending = true).applyLibraryFilters())
+        assertEquals(listOf(2L, 1L, 3L), request.copy(field = SortField.NAME, ascending = true).applyLibraryFilters().map { it.id })
+        assertEquals(videos.drop(1), request.copy(query = "alpha", filters = MediaLibraryAdvancedFilters(formatExtension = "mp4")).applyLibraryFilters())
     }
 
     @Test fun folderGroupingAndPlaylistInsertionPreservePlaybackIdentity() {

@@ -1,6 +1,8 @@
 package com.openvideo.app.data.repository
 
 import android.app.PendingIntent
+import androidx.room.withTransaction
+import com.openvideo.app.core.metadata.EpisodeMatch
 import com.openvideo.app.core.metadata.EpisodeMatchConfidence
 import com.openvideo.app.core.metadata.EpisodeNameParser
 import com.openvideo.app.core.metadata.LocalArtworkCandidateScanner
@@ -31,6 +33,7 @@ import com.openvideo.app.data.local.PlaylistVideoEntity
 import com.openvideo.app.data.local.SeriesEntity
 import com.openvideo.app.data.local.SeriesEpisodeDao
 import com.openvideo.app.data.local.SeriesEpisodePlaybackEntity
+import com.openvideo.app.data.local.VideoDatabase
 import com.openvideo.app.data.model.VideoItem
 import com.openvideo.app.data.scanner.VideoDeleteResult
 import com.openvideo.app.data.scanner.VideoScanOutcome
@@ -54,32 +57,40 @@ import javax.inject.Singleton
 @Singleton
 class VideoRepository @Inject constructor(
     private val videoScanner: VideoScanner,
-    private val historyDao: HistoryDao,
-    private val favoriteDao: FavoriteDao,
-    private val playlistDao: PlaylistDao,
-    private val mediaIdentityDao: MediaIdentityDao,
-    private val mediaSourceDao: MediaSourceDao,
-    private val seriesEpisodeDao: SeriesEpisodeDao,
-    private val networkRecentItemDao: NetworkRecentItemDao,
+    private val database: VideoDatabase,
     private val webDavCredentialStore: WebDavCredentialStore
 ) {
 
+    private val historyDao: HistoryDao = database.historyDao()
+    private val favoriteDao: FavoriteDao = database.favoriteDao()
+    private val playlistDao: PlaylistDao = database.playlistDao()
+    private val mediaIdentityDao: MediaIdentityDao = database.mediaIdentityDao()
+    private val mediaSourceDao: MediaSourceDao = database.mediaSourceDao()
+    private val seriesEpisodeDao: SeriesEpisodeDao = database.seriesEpisodeDao()
+    private val networkRecentItemDao: NetworkRecentItemDao = database.networkRecentItemDao()
     private val repositoryScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var synchronizedVideos: Map<Long, VideoItem>? = null
+    private var synchronizedFullAccess = false
 
     private val sharedScanResults = videoScanner.scanVideos()
         .onEach { outcome ->
             if (outcome is VideoScanOutcome.Success) {
                 syncMediaIdentities(outcome.videos, outcome.hasFullAccess)
-                if (outcome.hasFullAccess) pruneStaleHistory(outcome.videos)
+            } else if (outcome == VideoScanOutcome.PermissionDenied) {
+                synchronizedVideos = null
             }
         }
         .shareIn(
             scope = repositoryScope,
-            started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000),
+            started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000, replayExpirationMillis = 0),
             replay = 1
         )
 
     fun refreshLocalVideos() = videoScanner.requestRefresh()
+
+    fun refreshLocalAccessIfNeeded() {
+        if (videoScanner.needsAccessRefresh(sharedScanResults.replayCache.lastOrNull())) refreshLocalVideos()
+    }
 
     fun scanLocalVideos(): Flow<VideoScanOutcome> = sharedScanResults
 
@@ -92,121 +103,190 @@ class VideoRepository @Inject constructor(
         seriesEpisodeDao.getPlayableEpisodesForSeries(seriesId)
 
     private suspend fun syncMediaIdentities(videos: List<VideoItem>, hasFullAccess: Boolean) {
-        val scannedIds = if (hasFullAccess) videos.mapTo(HashSet()) { it.id } else null
+        val previous = synchronizedVideos.takeIf { synchronizedFullAccess == hasFullAccess }
+        val changed = if (previous == null) videos else videos.filter { previous[it.id] != it }
+        if (previous != null && changed.isEmpty() && videos.size == previous.size) return
+        synchronizedVideos = null
+        val current = videos.associateBy { it.id }
+        val scannedIds = current.keys.takeIf { hasFullAccess }
         val now = System.currentTimeMillis()
-        videos.forEach { video ->
-            val fingerprint = MediaFingerprintPolicy.fromFields(
-                title = video.title,
-                pathOrUri = video.libraryPath,
-                sizeBytes = video.size,
-                durationMs = video.duration,
-                width = video.width,
-                height = video.height,
-                timestamp = video.dateModified * MILLIS_PER_SECOND
-            ) ?: return@forEach
-
-            val existing = resolveMediaIdentity(video, fingerprint, scannedIds)
-            val entity = when (existing) {
-                is MediaIdentityMatchDecision.Matched -> {
-                    val previous = mediaIdentityDao.getByIdentityId(existing.identityId) ?: return@forEach
-                    previous.copy(
-                        currentVideoId = video.id,
-                        title = video.title,
-                        currentPath = video.path,
-                        normalizedPathKey = fingerprint.normalizedPathKey,
-                        normalizedTitleKey = fingerprint.normalizedTitleKey,
-                        sizeBytes = fingerprint.sizeBytes,
-                        durationMs = fingerprint.durationMs,
-                        width = fingerprint.width,
-                        height = fingerprint.height,
-                        modifiedTime = fingerprint.timestamp,
-                        lastSeen = now
-                    )
-                }
-                is MediaIdentityMatchDecision.Conflict -> null
-                MediaIdentityMatchDecision.NoMatch -> MediaIdentityEntity(
-                    currentVideoId = video.id,
-                    title = video.title,
-                    currentPath = video.path,
-                    normalizedPathKey = fingerprint.normalizedPathKey,
-                    normalizedTitleKey = fingerprint.normalizedTitleKey,
-                    sizeBytes = fingerprint.sizeBytes,
-                    durationMs = fingerprint.durationMs,
-                    width = fingerprint.width,
-                    height = fingerprint.height,
-                    modifiedTime = fingerprint.timestamp,
-                    firstSeen = now,
-                    lastSeen = now
-                )
-            } ?: return@forEach
-
-            val identityId = mediaIdentityDao.upsertIdentity(entity)
-            mediaIdentityDao.upsertPathHistory(
-                MediaPathHistoryEntity(
-                    identityId = identityId,
-                    path = video.path,
-                    normalizedPathKey = fingerprint.normalizedPathKey,
-                    seenAt = now,
-                    fileExists = true
-                )
-            )
-            syncSeriesEpisode(video = video, identityId = identityId, now = now)
+        val artwork = mutableMapOf<String, List<String>>()
+        val series = mutableMapOf<Pair<String, String>, SeriesEntity>()
+        val missingBySize = mutableMapOf<Long, Boolean>()
+        for (batch in changed.chunked(SYNC_BATCH_SIZE)) {
+            val entries = batch.mapNotNull { video -> prepareVideo(video, artwork) }
+            if (entries.isNotEmpty()) {
+                database.withTransaction { syncBatch(entries, scannedIds, now, series, missingBySize) }
+            }
         }
+        if (hasFullAccess && (previous == null || previous.keys.any { it !in current })) {
+            pruneStaleHistory(videos)
+        }
+        synchronizedVideos = current
+        synchronizedFullAccess = hasFullAccess
     }
 
-    private suspend fun syncSeriesEpisode(video: VideoItem, identityId: Long, now: Long) {
-        val normalizedPath = MediaPathNormalizer.normalize(video.libraryPath) ?: return
+    private data class ScanEntry(
+        val video: VideoItem,
+        val fingerprint: MediaFingerprint,
+        val episode: EpisodeMatch?,
+        val posterPath: String?
+    ) {
+        fun identity(now: Long) = MediaIdentityEntity(
+            currentVideoId = video.id,
+            title = video.title,
+            currentPath = video.path,
+            normalizedPathKey = fingerprint.normalizedPathKey,
+            normalizedTitleKey = fingerprint.normalizedTitleKey,
+            sizeBytes = fingerprint.sizeBytes,
+            durationMs = fingerprint.durationMs,
+            width = fingerprint.width,
+            height = fingerprint.height,
+            modifiedTime = fingerprint.timestamp,
+            firstSeen = now,
+            lastSeen = now
+        )
+    }
+
+    private fun prepareVideo(video: VideoItem, artwork: MutableMap<String, List<String>>): ScanEntry? {
+        val fingerprint = MediaFingerprintPolicy.fromFields(
+            title = video.title,
+            pathOrUri = video.libraryPath,
+            sizeBytes = video.size,
+            durationMs = video.duration,
+            width = video.width,
+            height = video.height,
+            timestamp = video.dateModified * MILLIS_PER_SECOND
+        ) ?: return null
+        val normalizedPath = MediaPathNormalizer.normalize(video.libraryPath) ?: return null
         val match = EpisodeNameParser.parse(
             fileName = normalizedPath.fileName,
             parentFolderName = parentFolderName(normalizedPath.displayPath)
-        ) ?: return
-        if (match.confidence == EpisodeMatchConfidence.LOW) return
-        val folderPath = normalizedPath.parentKey
+        )?.takeUnless { it.confidence == EpisodeMatchConfidence.LOW }
+        val poster = if (match == null) null else LocalArtworkFinder.find(
+            videoPath = video.libraryPath,
+            candidatePaths = artwork.getOrPut(normalizedPath.parentKey) {
+                LocalArtworkCandidateScanner.candidatesNear(video.libraryPath)
+            }
+        )
+        return ScanEntry(video, fingerprint, match, poster)
+    }
+
+    private suspend fun syncBatch(
+        entries: List<ScanEntry>,
+        scannedIds: Set<Long>?,
+        now: Long,
+        series: MutableMap<Pair<String, String>, SeriesEntity>,
+        missingBySize: MutableMap<Long, Boolean>
+    ) {
+        val candidates = mediaIdentityDao.scanCandidates(
+            entries.map { it.video.id },
+            entries.map { it.fingerprint.normalizedPathKey }
+        )
+        val byId = candidates.associateBy { it.currentVideoId }
+        val occupiedPaths = candidates.mapTo(HashSet()) { it.normalizedPathKey }
+        val unknown = entries.filter { entry ->
+            entry.video.id !in byId && entry.fingerprint.normalizedPathKey !in occupiedPaths
+        }
+        if (scannedIds != null) {
+            val sizes = unknown.map { it.video.size }.distinct().filterNot(missingBySize::containsKey)
+            if (sizes.isNotEmpty()) {
+                sizes.forEach { missingBySize[it] = false }
+                mediaIdentityDao.identitySizes(sizes).forEach { row ->
+                    if (row.currentVideoId !in scannedIds) missingBySize[row.sizeBytes] = true
+                }
+            }
+        }
+        val fresh = unknown.filter { missingBySize[it.video.size] != true }
+        val inserted = if (fresh.isEmpty()) emptyMap() else {
+            val ids = mediaIdentityDao.insertNewIdentities(fresh.map { it.identity(now) })
+            fresh.indices.associate { fresh[it].video.id to ids[it] }
+        }
+        val paths = mutableListOf<MediaPathHistoryEntity>()
+        val episodes = mutableMapOf<Long, ScanEntry>()
+        entries.forEach { entry ->
+            val video = entry.video
+            val existing = byId[video.id]
+            var writePath = true
+            val identityId = inserted[video.id]?.takeIf { it > 0L } ?: when {
+                existing != null && existing.normalizedPathKey == entry.fingerprint.normalizedPathKey -> {
+                    val updated = entry.identity(now).copy(identityId = existing.identityId, firstSeen = existing.firstSeen)
+                    writePath = updated.copy(lastSeen = existing.lastSeen) != existing
+                    if (writePath) mediaIdentityDao.updateIdentity(updated)
+                    existing.identityId
+                }
+                else -> syncMovedOrConflictingIdentity(entry, scannedIds, now) ?: return@forEach
+            }
+            if (writePath) {
+                paths += MediaPathHistoryEntity(identityId, video.path, entry.fingerprint.normalizedPathKey, now, true)
+            }
+            if (entry.episode != null) episodes[identityId] = entry
+        }
+        if (paths.isNotEmpty()) mediaIdentityDao.upsertPathHistories(paths)
+        if (episodes.isNotEmpty()) {
+            val previous = seriesEpisodeDao.getEpisodesByIdentityIds(episodes.keys.toList()).associateBy { it.identityId }
+            val updates = episodes.mapNotNull { (identityId, entry) ->
+                syncSeriesEpisode(entry, identityId, now, series, previous[identityId])
+            }
+            if (updates.isNotEmpty()) seriesEpisodeDao.upsertEpisodes(updates)
+        }
+    }
+
+    private suspend fun syncMovedOrConflictingIdentity(entry: ScanEntry, scannedIds: Set<Long>?, now: Long): Long? {
+        val entity = when (val match = resolveMediaIdentity(entry.video, entry.fingerprint, scannedIds)) {
+            is MediaIdentityMatchDecision.Matched -> {
+                val previous = mediaIdentityDao.getByIdentityId(match.identityId) ?: return null
+                entry.identity(now).copy(identityId = previous.identityId, firstSeen = previous.firstSeen)
+            }
+            is MediaIdentityMatchDecision.Conflict -> return null
+            MediaIdentityMatchDecision.NoMatch -> entry.identity(now)
+        }
+        return mediaIdentityDao.upsertIdentity(entity)
+    }
+
+    private suspend fun syncSeriesEpisode(
+        entry: ScanEntry,
+        identityId: Long,
+        now: Long,
+        series: MutableMap<Pair<String, String>, SeriesEntity>,
+        existingEpisode: EpisodeEntity?
+    ): EpisodeEntity? {
+        val match = entry.episode ?: return null
+        val folderPath = entry.fingerprint.normalizedPathKey.substringBeforeLast('/', "")
         val normalizedTitleKey = match.title.lowercase(Locale.ROOT)
-        val existingSeries = seriesEpisodeDao.getSeriesByKey(
+        val key = normalizedTitleKey to folderPath
+        val existingSeries = series[key] ?: seriesEpisodeDao.getSeriesByKey(normalizedTitleKey, folderPath)
+        val poster = resolveSeriesPosterPath(existingSeries?.posterPath, entry.posterPath)
+        val row = SeriesEntity(
+            seriesId = existingSeries?.seriesId ?: 0L,
+            title = match.title,
             normalizedTitleKey = normalizedTitleKey,
-            folderPath = folderPath
+            folderPath = folderPath,
+            posterPath = poster,
+            createdAt = existingSeries?.createdAt ?: now,
+            updatedAt = now
         )
-        val discoveredPosterPath = LocalArtworkFinder.find(
-            videoPath = video.path,
-            candidatePaths = LocalArtworkCandidateScanner.candidatesNear(video.libraryPath)
+        val savedSeries = when {
+            existingSeries == row -> row
+            existingSeries != null && existingEpisode?.seriesId == existingSeries.seriesId &&
+                existingSeries.copy(updatedAt = now) == row -> existingSeries
+            else -> row.copy(seriesId = seriesEpisodeDao.insertSeries(row))
+        }
+        series[key] = savedSeries
+        val episode = EpisodeEntity(
+            episodeId = existingEpisode?.episodeId ?: 0L,
+            seriesId = savedSeries.seriesId,
+            identityId = identityId,
+            season = match.season,
+            episodeStart = match.episodeStart,
+            episodeEnd = match.episodeEnd,
+            episodeTitle = "",
+            confidence = match.confidence.name,
+            rule = match.rule,
+            createdAt = existingEpisode?.createdAt ?: now,
+            updatedAt = now
         )
-        val seriesId = seriesEpisodeDao.insertSeries(
-            existingSeries?.copy(
-                title = match.title,
-                posterPath = resolveSeriesPosterPath(
-                    existingPosterPath = existingSeries?.posterPath,
-                    discoveredPosterPath = discoveredPosterPath
-                ),
-                updatedAt = now
-            ) ?: SeriesEntity(
-                title = match.title,
-                normalizedTitleKey = normalizedTitleKey,
-                folderPath = folderPath,
-                posterPath = resolveSeriesPosterPath(
-                    existingPosterPath = existingSeries?.posterPath,
-                    discoveredPosterPath = discoveredPosterPath
-                ),
-                createdAt = now,
-                updatedAt = now
-            )
-        )
-        val existingEpisode = seriesEpisodeDao.getEpisodeByIdentityId(identityId)
-        seriesEpisodeDao.upsertEpisode(
-            EpisodeEntity(
-                episodeId = existingEpisode?.episodeId ?: 0L,
-                seriesId = seriesId,
-                identityId = identityId,
-                season = match.season,
-                episodeStart = match.episodeStart,
-                episodeEnd = match.episodeEnd,
-                episodeTitle = "",
-                confidence = match.confidence.name,
-                rule = match.rule,
-                createdAt = existingEpisode?.createdAt ?: now,
-                updatedAt = now
-            )
-        )
+        return episode.takeUnless { existingEpisode?.copy(updatedAt = now) == it }
     }
 
     private fun resolveSeriesPosterPath(existingPosterPath: String?, discoveredPosterPath: String?): String? {
@@ -451,7 +531,7 @@ class VideoRepository @Inject constructor(
             activeMediaIdentityIds = activeMediaIdentityIds,
             localFileExists = { path -> File(path).exists() }
         )
-        staleIds.forEach { historyDao.delete(it) }
+        staleIds.chunked(500).forEach { historyDao.deleteByVideoIds(it) }
     }
 
     private suspend fun activeHistoryIdentityIds(
@@ -520,6 +600,7 @@ class VideoRepository @Inject constructor(
 
     private companion object {
         const val QUICK_PLAYLIST_NAME = "Quick Playlist"
+        const val SYNC_BATCH_SIZE = 200
         const val MILLIS_PER_SECOND = 1_000L
         const val MEDIA_SOURCE_TYPE_WEBDAV = "webdav"
     }

@@ -11,6 +11,7 @@ data class NormalizedMediaPath(
 )
 
 object MediaPathNormalizer {
+    private val repeatedSeparators = Regex("/{2,}")
 
     fun normalize(pathOrUri: String): NormalizedMediaPath? {
         val original = pathOrUri.trim()
@@ -28,15 +29,16 @@ object MediaPathNormalizer {
     }
 
     private fun collapseSeparators(path: String): String {
+        if ("//" !in path) return path
         val schemeMarker = "://"
         val schemeIndex = path.indexOf(schemeMarker)
         if (schemeIndex > 1) {
             val prefix = path.substring(0, schemeIndex + schemeMarker.length)
             val rest = path.substring(schemeIndex + schemeMarker.length)
-                .replace(Regex("""/+"""), "/")
+                .replace(repeatedSeparators, "/")
             return prefix + rest
         }
-        return path.replace(Regex("""/+"""), "/")
+        return path.replace(repeatedSeparators, "/")
     }
 
     private fun trimTrailingSeparator(path: String): String {

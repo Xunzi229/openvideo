@@ -63,8 +63,7 @@ class SeriesHistoryIntegrationTest {
         val context = RuntimeEnvironment.getApplication()
         val db = Room.inMemoryDatabaseBuilder(context, VideoDatabase::class.java).allowMainThreadQueries().build()
         try {
-            val repo = VideoRepository(VideoScanner(context), db.historyDao(), db.favoriteDao(), db.playlistDao(),
-                db.mediaIdentityDao(), db.mediaSourceDao(), db.seriesEpisodeDao(), db.networkRecentItemDao(), WebDavCredentialStore(context))
+            val repo = VideoRepository(VideoScanner(context), db, WebDavCredentialStore(context))
             val identityId = db.mediaIdentityDao().insertIdentity(identity(1))
             val first = HistoryEntity(1, identityId, "old", identity(1).currentPath, 120000, 10000, 1)
             db.historyDao().upsert(first)
@@ -117,8 +116,7 @@ class SeriesHistoryIntegrationTest {
         val context = RuntimeEnvironment.getApplication()
         val db = Room.inMemoryDatabaseBuilder(context, VideoDatabase::class.java).allowMainThreadQueries().build()
         try {
-            val repo = VideoRepository(VideoScanner(context), db.historyDao(), db.favoriteDao(), db.playlistDao(),
-                db.mediaIdentityDao(), db.mediaSourceDao(), db.seriesEpisodeDao(), db.networkRecentItemDao(), WebDavCredentialStore(context))
+            val repo = VideoRepository(VideoScanner(context), db, WebDavCredentialStore(context))
             val identityId = db.mediaIdentityDao().insertIdentity(identity(1))
             val video = VideoItem(1, "movie", "content://media/external/video/media/1",
                 Uri.parse("content://media/external/video/media/1"), 120000, 0, 0, 0, 0, null)

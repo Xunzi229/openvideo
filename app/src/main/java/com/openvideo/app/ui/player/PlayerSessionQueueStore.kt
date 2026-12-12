@@ -4,6 +4,10 @@ import android.content.Context
 import android.net.Uri
 import com.openvideo.app.core.media.LocalMediaUriPolicy
 import com.openvideo.app.data.model.VideoItem
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.io.File
 import java.util.LinkedHashMap
 import java.util.UUID
@@ -12,6 +16,7 @@ internal object PlayerSessionQueueStore {
     private const val MAX_RETAINED_QUEUES = 8
     private const val CACHE_DIRECTORY = "player_session_queues"
     private const val CACHE_SUFFIX = ".queue"
+    private val writer = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
 
     private val queues =
         object : LinkedHashMap<String, List<VideoItem>>(MAX_RETAINED_QUEUES, 0.75f, true) {
@@ -22,11 +27,18 @@ internal object PlayerSessionQueueStore {
 
     fun register(context: Context, videos: List<VideoItem>): String {
         val token = UUID.randomUUID().toString()
-        val snapshot = videos.toList()
-        remember(token, snapshot)
-        persist(context, token, snapshot)
+        val application = context.applicationContext
+        remember(token, videos.toList())
+        writer.launch {
+            val snapshot = synchronized(this@PlayerSessionQueueStore) {
+                queues.entries.firstOrNull { it.key == token }?.value
+            } ?: return@launch
+            persist(application, token, snapshot)
+        }
         return token
     }
+
+    internal suspend fun awaitPendingWrites() = writer.launch {}.join()
 
     fun resolve(context: Context, token: String?): List<VideoItem> {
         val validToken = token?.takeIf { isValidToken(it) } ?: return emptyList()
@@ -56,11 +68,9 @@ internal object PlayerSessionQueueStore {
                     videos.size,
                     temporary.outputStream()
                 )
-                if (!temporary.renameTo(target)) {
-                    temporary.copyTo(target, overwrite = true)
-                }
+                if (!temporary.renameTo(target)) return
                 target.setLastModified(System.currentTimeMillis())
-                trimDiskCache(directory)
+                trimDiskCache(directory, target)
             } finally {
                 temporary.delete()
             }
@@ -84,10 +94,10 @@ internal object PlayerSessionQueueStore {
         }
     }
 
-    private fun trimDiskCache(directory: File) {
-        directory.listFiles { file -> file.isFile && file.name.endsWith(CACHE_SUFFIX) }
+    private fun trimDiskCache(directory: File, newest: File) {
+        directory.listFiles { file -> file != newest && file.isFile && file.name.endsWith(CACHE_SUFFIX) }
             ?.sortedByDescending { it.lastModified() }
-            ?.drop(MAX_RETAINED_QUEUES)
+            ?.drop(MAX_RETAINED_QUEUES - 1)
             ?.forEach { it.delete() }
     }
 
